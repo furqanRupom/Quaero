@@ -2,8 +2,9 @@
 job_sources/greenhouse_api.py
 -----------------------------
 Adapter for Greenhouse Job Board API.
-Queries public Greenhouse boards (https://boards-api.greenhouse.io/v1/boards/{company}/jobs?content=true)
-without requiring an API key.
+Queries public Greenhouse boards across a global registry of remote-friendly tech companies.
+Focuses on 100% remote, junior-friendly (0-2 YOE), skill-matched opportunities.
+No API key required.
 """
 
 import html
@@ -13,8 +14,16 @@ import requests
 
 GREENHOUSE_ENDPOINT_TEMPLATE = "https://boards-api.greenhouse.io/v1/boards/{company}/jobs?content=true"
 
+# Global registry of tech companies using Greenhouse
+DEFAULT_GREENHOUSE_COMPANIES = [
+    "gitlab", "automattic", "elastic", "stripe", "figma", "datadog",
+    "mongodb", "instacart", "gusto", "cloudflare", "affirm", "hashicorp",
+    "coinbase", "dropbox", "discord", "brex", "carta", "plaid",
+    "anduril", "benchling", "docker", "canonical", "reddit", "twitch"
+]
+
 _HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 }
 
 _JOB_TYPE_KEYWORDS = {
@@ -29,6 +38,10 @@ _COMMON_TECH_KEYWORDS = {
     "intern", "internship", "sde", "swe", "devops", "cloud", "data", "ui", "ux"
 }
 
+_SENIOR_TITLE_TOKENS = {
+    "senior", "sr", "staff", "principal", "lead", "director", "manager", "head", "vp"
+}
+
 
 def _strip_html(raw_html: str) -> str:
     if not raw_html:
@@ -40,6 +53,13 @@ def _strip_html(raw_html: str) -> str:
 
 def _is_relevant_role(title: str, profile: dict) -> bool:
     title_lower = title.lower()
+    title_tokens = set(re.sub(r"[^\w\s]", " ", title_lower).split())
+
+    # Discard senior roles for junior profiles
+    if profile.get("proficiency_level") in ("Intern", "Entry-Level", "Junior"):
+        if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
+            return False
+
     target_words = set()
     for t in profile.get("target_titles", []) + [profile.get("role_title", "")]:
         target_words.update(re.sub(r"[^\w\s]", " ", t.lower()).split())
@@ -55,7 +75,7 @@ def _infer_work_mode(location: str, title: str, description: str) -> str:
     haystack = f"{location} {title} {description[:300]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
-    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack:
+    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack or "wfh" in haystack:
         return "remote"
     return "on-site"
 
@@ -68,7 +88,7 @@ def _infer_job_type(title: str, description: str) -> str:
     return "full-time"
 
 
-def _fetch_company_board(company_slug: str, profile: dict) -> list:
+def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) -> list:
     url = GREENHOUSE_ENDPOINT_TEMPLATE.format(company=company_slug.strip().lower())
     try:
         response = requests.get(url, headers=_HEADERS, timeout=8)
@@ -86,8 +106,14 @@ def _fetch_company_board(company_slug: str, profile: dict) -> list:
         if not title or not _is_relevant_role(title, profile):
             continue
 
-        raw_location = job.get("location", {}).get("name", "") or "Unspecified"
+        raw_location = job.get("location", {}).get("name", "") or "Remote / Worldwide"
         description = _strip_html(job.get("content", ""))
+        work_mode = _infer_work_mode(raw_location, title, description)
+
+        # Prioritize 100% remote
+        if remote_only and work_mode != "remote":
+            continue
+
         company_name = job.get("company_name", "") or company_slug.capitalize()
         url_link = job.get("absolute_url", "")
         posted_date = job.get("updated_at", "") or job.get("first_published", "")
@@ -97,7 +123,7 @@ def _fetch_company_board(company_slug: str, profile: dict) -> list:
             "company": company_name,
             "location": raw_location,
             "job_type": _infer_job_type(title, description),
-            "work_mode": _infer_work_mode(raw_location, title, description),
+            "work_mode": work_mode,
             "description": description,
             "url": url_link,
             "source": f"Greenhouse ({company_slug})",
@@ -107,16 +133,16 @@ def _fetch_company_board(company_slug: str, profile: dict) -> list:
     return normalized
 
 
-def fetch_jobs(profile: dict, companies: list, max_workers: int = 10, limit: int = 100) -> list:
+def fetch_jobs(profile: dict, companies: list = None, max_workers: int = 15, limit: int = 100) -> list:
     """
-    Fetch relevant listings concurrently from configured Greenhouse company boards.
+    Fetch 100% remote, junior skill-matched listings across Greenhouse boards globally.
     """
-    if not companies:
-        return []
+    target_companies = companies or DEFAULT_GREENHOUSE_COMPANIES
+    remote_only = "remote" in profile.get("work_preferences", ["remote"])
 
     all_jobs = []
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {executor.submit(_fetch_company_board, comp, profile): comp for comp in companies}
+        futures = {executor.submit(_fetch_company_board, comp, profile, remote_only): comp for comp in target_companies}
         for future in as_completed(futures):
             try:
                 jobs = future.result()

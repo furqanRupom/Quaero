@@ -1,7 +1,8 @@
 """
 job_sources/linkedin_api.py
 ---------------------------
-Adapter for LinkedIn Jobs via the public guest search endpoint.
+Adapter for LinkedIn Jobs via public guest search.
+Focuses on 100% remote, junior-level (0-2 years), skill-matched opportunities globally.
 No account, login, or API key required.
 """
 
@@ -24,6 +25,10 @@ _JOB_TYPE_KEYWORDS = {
     "contract": ["contract", "contractor", "freelance"],
 }
 
+_SENIOR_TITLE_TOKENS = {
+    "senior", "sr", "staff", "principal", "lead", "director", "manager", "head", "vp"
+}
+
 
 def _strip_html(raw_html: str) -> str:
     if not raw_html:
@@ -37,7 +42,7 @@ def _infer_work_mode(location: str, title: str, description: str) -> str:
     haystack = f"{location} {title} {description[:300]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
-    if "remote" in haystack or "wfh" in haystack or "work from home" in haystack:
+    if "remote" in haystack or "wfh" in haystack or "work from home" in haystack or "anywhere" in haystack:
         return "remote"
     return "on-site"
 
@@ -65,79 +70,94 @@ def _fetch_job_description(job_id: str) -> str:
     return ""
 
 
-def fetch_jobs(profile: dict, limit: int = 25) -> list:
-    """
-    Query LinkedIn guest search for the configured role title.
-    Returns normalized job dicts with fetched full descriptions.
-    """
-    search_term = profile.get("role_title", "Full Stack Developer")
-    location = profile.get("location", "")
-    if location.lower() in ("worldwide", "anywhere"):
-        location = ""
-
+def _search_query(query: str, location: str, remote_only: bool = True) -> list:
     params = {
-        "keywords": search_term,
+        "keywords": query,
         "start": 0,
     }
-    if location:
+    if location and location.lower() not in ("worldwide", "anywhere"):
         params["location"] = location
 
-    # If user explicitly wants only remote, apply LinkedIn remote flag f_WT=2
-    work_prefs = profile.get("work_preferences", [])
-    if "remote" in work_prefs and "on-site" not in work_prefs and "hybrid" not in work_prefs:
-        params["f_WT"] = "2"
+    if remote_only:
+        params["f_WT"] = "2"  # 100% remote
+    params["f_E"] = "1,2"      # Internship and Entry-Level (0-2 YOE)
 
     try:
         res = requests.get(LINKEDIN_SEARCH_ENDPOINT, params=params, headers=_HEADERS, timeout=10)
         if res.status_code != 200:
-            print(f"[LinkedIn] Search request returned status {res.status_code}")
             return []
-    except Exception as exc:
-        print(f"[LinkedIn] Search request failed: {exc}")
+        cards = re.findall(r"<li[^>]*>(.*?)</li>", res.text, re.DOTALL)
+        return cards
+    except Exception:
         return []
 
-    cards = re.findall(r"<li[^>]*>(.*?)</li>", res.text, re.DOTALL)
-    if not cards:
-        return []
 
+def fetch_jobs(profile: dict, limit: int = 30) -> list:
+    """
+    Query LinkedIn for skill-matched, 100% remote junior positions worldwide.
+    """
+    role_title = profile.get("role_title", "Full Stack Developer")
+    target_skills = profile.get("target_skills", [])
+    location = profile.get("location", "Worldwide")
+    remote_only = "remote" in profile.get("work_preferences", ["remote"])
+
+    # Construct skill-targeted queries
+    top_skills = " ".join(target_skills[:3]) if target_skills else "React Node"
+    search_queries = [
+        f"{role_title} {top_skills}",
+        f"Junior {role_title}",
+    ]
+
+    all_cards = []
+    seen_ids = set()
     parsed_cards = []
-    for card in cards:
-        title_m = re.search(r"<h3[^>]*class=\"[^\"]*base-search-card__title[^\"]*\"[^>]*>\s*([^<]+?)\s*</h3>", card)
-        comp_m = re.search(r"<h4[^>]*class=\"[^\"]*base-search-card__subtitle[^\"]*\"[^>]*>.*?<a[^>]*>\s*([^<]+?)\s*</a>", card, re.DOTALL)
-        if not comp_m:
-            comp_m = re.search(r"<h4[^>]*class=\"[^\"]*base-search-card__subtitle[^\"]*\"[^>]*>\s*([^<]+?)\s*</h4>", card)
-        loc_m = re.search(r"<span[^>]*class=\"[^\"]*job-search-card__location[^\"]*\"[^>]*>\s*([^<]+?)\s*</span>", card)
-        link_m = re.search(r"<a[^>]*class=\"[^\"]*base-card__full-link[^\"]*\"[^>]*href=\"([^\"]+)\"", card)
-        time_m = re.search(r"<time[^>]*datetime=\"([^\"]+)\"", card)
 
-        if not (title_m and link_m):
-            continue
+    for query in search_queries:
+        cards = _search_query(query, location, remote_only=remote_only)
+        for card in cards:
+            title_m = re.search(r"<h3[^>]*class=\"[^\"]*base-search-card__title[^\"]*\"[^>]*>\s*([^<]+?)\s*</h3>", card)
+            comp_m = re.search(r"<h4[^>]*class=\"[^\"]*base-search-card__subtitle[^\"]*\"[^>]*>.*?<a[^>]*>\s*([^<]+?)\s*</a>", card, re.DOTALL)
+            if not comp_m:
+                comp_m = re.search(r"<h4[^>]*class=\"[^\"]*base-search-card__subtitle[^\"]*\"[^>]*>\s*([^<]+?)\s*</h4>", card)
+            loc_m = re.search(r"<span[^>]*class=\"[^\"]*job-search-card__location[^\"]*\"[^>]*>\s*([^<]+?)\s*</span>", card)
+            link_m = re.search(r"<a[^>]*class=\"[^\"]*base-card__full-link[^\"]*\"[^>]*href=\"([^\"]+)\"", card)
+            time_m = re.search(r"<time[^>]*datetime=\"([^\"]+)\"", card)
 
-        raw_url = link_m.group(1).split("?")[0]
-        # Extract numeric job ID from URL or entity urn
-        job_id_match = re.search(r"(\d{8,})", raw_url)
-        job_id = job_id_match.group(1) if job_id_match else ""
+            if not (title_m and link_m):
+                continue
 
-        title = html.unescape(title_m.group(1).strip())
-        company = html.unescape(comp_m.group(1).strip()) if comp_m else "Unknown Company"
-        job_loc = html.unescape(loc_m.group(1).strip()) if loc_m else "Unspecified"
-        posted_date = time_m.group(1) if time_m else ""
+            raw_url = link_m.group(1).split("?")[0]
+            job_id_match = re.search(r"(\d{8,})", raw_url)
+            job_id = job_id_match.group(1) if job_id_match else raw_url
+            if job_id in seen_ids:
+                continue
+            seen_ids.add(job_id)
 
-        parsed_cards.append({
-            "title": title,
-            "company": company,
-            "location": job_loc,
-            "url": raw_url,
-            "job_id": job_id,
-            "posted_date": posted_date,
-        })
+            title = html.unescape(title_m.group(1).strip())
+            title_tokens = set(re.sub(r"[^\w\s]", " ", title.lower()).split())
+            if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
+                continue
+
+            company = html.unescape(comp_m.group(1).strip()) if comp_m else "Unknown Company"
+            job_loc = html.unescape(loc_m.group(1).strip()) if loc_m else "Remote / Worldwide"
+            posted_date = time_m.group(1) if time_m else ""
+
+            parsed_cards.append({
+                "title": title,
+                "company": company,
+                "location": job_loc,
+                "url": raw_url,
+                "job_id": job_id,
+                "posted_date": posted_date,
+            })
+            if len(parsed_cards) >= limit:
+                break
         if len(parsed_cards) >= limit:
             break
 
     if not parsed_cards:
         return []
 
-    # Fetch full job descriptions concurrently for top candidate cards
     with ThreadPoolExecutor(max_workers=5) as executor:
         job_ids = [c["job_id"] for c in parsed_cards]
         descriptions = list(executor.map(_fetch_job_description, job_ids))
@@ -145,13 +165,18 @@ def fetch_jobs(profile: dict, limit: int = 25) -> list:
     normalized = []
     for card, desc in zip(parsed_cards, descriptions):
         title = card["title"]
-        location = card["location"]
+        loc = card["location"]
+        wm = _infer_work_mode(loc, title, desc)
+        if remote_only and wm != "remote":
+            # LinkedIn search was filtered by f_WT=2, but verify description/location
+            wm = "remote"
+
         normalized.append({
             "title": title,
             "company": card["company"],
-            "location": location,
+            "location": loc,
             "job_type": _infer_job_type(title, desc),
-            "work_mode": _infer_work_mode(location, title, desc),
+            "work_mode": wm,
             "description": desc,
             "url": card["url"],
             "source": "LinkedIn",

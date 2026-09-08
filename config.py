@@ -2,17 +2,19 @@
 config.py
 ---------
 Quaero Configuration File.
-All user-editable settings live here.
+
+Configured for:
+  - Direct skill-matched search across LinkedIn, Wellfound, Greenhouse, Lever, and Ashby
+  - 100% Remote positions
+  - Junior-level experience (0-2 years)
+  - Worldwide / Global opportunities without regional restrictions
 """
 
 # ---------------------------------------------------------------------------
 # TARGET JOB TITLES
 # ---------------------------------------------------------------------------
-# Common job title patterns across LinkedIn, Greenhouse, Lever, and Ashby.
-# Used by matcher.py for flexible title matching: a listing gets full title
-# credit if its title overlaps well with ANY entry here, not just role_title.
 TARGET_JOB_TITLES = [
-    # --- Standard Full-Stack Titles ---
+    # Standard Full-Stack & Web Titles
     "Full-Stack Developer",
     "Full Stack Developer",
     "Fullstack Developer",
@@ -24,7 +26,7 @@ TARGET_JOB_TITLES = [
     "Software Development Engineer - Full Stack",
     "Web Developer",
     "Full Stack Web Developer",
-    # --- Early-Career & Level-Specific Variations ---
+    # Early-Career & Junior Variations (0-2 years)
     "Junior Full Stack Developer",
     "Junior Full Stack Engineer",
     "Junior Software Engineer",
@@ -38,13 +40,13 @@ TARGET_JOB_TITLES = [
     "SDE I",
     "SE I",
     "Graduate Software Engineer",
-    # --- Internship Variations ---
+    # Internship Variations
     "Software Engineer Intern",
     "Full Stack Developer Intern",
     "Software Engineering Intern",
     "Full Stack Intern",
     "Web Development Intern",
-    # --- Tech Stack-Specific Titles (Common on Ashby & Lever) ---
+    # Tech Stack-Specific Titles
     "TypeScript Developer",
     "TypeScript Engineer",
     "Node.js Developer",
@@ -52,164 +54,119 @@ TARGET_JOB_TITLES = [
     "React / Node Developer",
     "JavaScript Developer",
     "Full Stack TypeScript Engineer",
-    "Backend Engineer",
     "Frontend Engineer",
+    "Backend Engineer",
 ]
 
 # ---------------------------------------------------------------------------
-# PROFILE — who you are
+# PROFILE — who you are & what you want
 # ---------------------------------------------------------------------------
 PROFILE = {
+    # Core search role
     "role_title": "Full-Stack Developer",
     "target_titles": TARGET_JOB_TITLES,
-    # One of: "Intern", "Entry-Level", "Junior", "Mid-Level"
+
+    # Experience level: "Intern" (0 yr), "Entry-Level" (0-1 yr), "Junior" (0-2 yrs)
     "proficiency_level": "Junior",
-    # Job types you're open to: "internship", "full-time", "part-time", "contract"
+
+    # Prioritize 100% remote positions only
+    "work_preferences": ["remote"],
+
+    # Job types you are open to
     "target_job_types": ["internship", "full-time", "part-time", "contract"],
-    # Work arrangements you're open to: "remote", "on-site", "hybrid"
-    "work_preferences": ["remote", "on-site", "hybrid"],
-    # Target tech stack skills (weighted during scoring — see SKILL_MATCH_TARGET
-    # below for how many of these actually need to be present for full credit)
+
+    # Target tech stack skills (matched and weighted during scoring)
     "target_skills": [
-        "full-stack web development",
         "typescript",
         "javascript",
-        "mern",
-        "pern",
-        "nestjs",
         "react",
         "node.js",
+        "next.js",
         "express",
+        "nestjs",
         "mongodb",
         "postgresql",
         "rest api",
         "git",
     ],
-    # Location filtering ("Worldwide", "United States", "Remote", etc.)
+
+    # Global search — worldwide opportunities without regional limitations
     "location": "Worldwide",
 }
 
 # ---------------------------------------------------------------------------
-# TARGET ATS PLATFORMS & PORTALS
+# MAJOR JOB PORTALS & ATS PLATFORMS
 # ---------------------------------------------------------------------------
-ENABLE_GREENHOUSE = True
-ENABLE_LEVER = True
-ENABLE_ASHBY = True
-ENABLE_LINKEDIN = True
-ENABLE_ADZUNA = False  # Set to True if ADZUNA credentials below are filled
+# All searches are driven directly by your skills, role title, and 100% remote criteria
+ENABLE_LINKEDIN = True       # Global guest search (100% remote, entry/junior)
+ENABLE_WELLFOUND = True      # High-growth tech startups & remote jobs
+ENABLE_GREENHOUSE = True     # Direct Greenhouse ATS boards (GitLab, Stripe, etc.)
+ENABLE_LEVER = True          # Direct Lever ATS boards (Spotify, Postman, etc.)
+ENABLE_ASHBY = True          # Direct Ashby ATS boards (Linear, Sentry, OpenAI, etc.)
+ENABLE_ADZUNA = False        # Optional aggregator (set to True if credentials set below)
 
-# Curated list of top tech companies using Greenhouse.
-# Add any company slug you wish to track (matches boards.greenhouse.io/{slug})
-GREENHOUSE_COMPANIES = [
-    "gitlab",
-    "stripe",
-    "figma",
-    "twitch",
-    "reddit",
-    "datadog",
-    "mongodb",
-    "instacart",
-    "gusto",
-    "cloudflare",
-    "affirm",
-    "hashicorp",
-    "coinbase",
-    "dropbox",
-    "elastic",
-    "discord",
-    "brex",
-    "carta",
-    "plaid",
-    "anduril",
-    "doordash",
-    "scale",
-    "benchling",
-]
-
-# Curated list of top companies using Lever (matches jobs.lever.co/{slug})
-LEVER_COMPANIES = [
-    "palantir",
-    "spotify",
-    "atlassian",
-    "postman",
-    "auth0",
-    "lever",
-    "deliveroo",
-    "ironclad",
-    "eventbrite",
-    "webflow",
-]
-
-# Curated list of top tech companies using Ashby (matches jobs.ashbyhq.com/{slug})
-ASHBY_COMPANIES = [
-    "linear",
-    "retool",
-    "ramp",
-    "openai",
-    "sentry",
-    "posthog",
-    "perplexity",
-    "superhuman",
-    "clerk",
-    "dub",
-    "resend",
-    "cal-com",
-]
-
-# Max listings to retrieve per portal source before deduplication & scoring
+# Retrieval limits per source
 LINKEDIN_LIMIT = 25
-GREENHOUSE_LIMIT = 100
-LEVER_LIMIT = 50
-ASHBY_LIMIT = 50
+WELLFOUND_LIMIT = 25
+GREENHOUSE_LIMIT = 50
+LEVER_LIMIT = 30
+ASHBY_LIMIT = 30
+
+# Optional custom company slug lists to track (if omitted, broad built-in global registries are used)
+GREENHOUSE_COMPANIES = None
+LEVER_COMPANIES = None
+ASHBY_COMPANIES = None
 
 # ---------------------------------------------------------------------------
-# EXPERIENCE GUARDRAILS
+# EXPERIENCE GUARDRAILS (Strict 0–2 years for Junior)
 # ---------------------------------------------------------------------------
-# Max years of experience allowed before marking a role as overqualified
+# Maximum years of experience allowed before dropping a role as overqualified
 MAX_YEARS_EXPERIENCE_BY_LEVEL = {
     "Intern": 0,
     "Entry-Level": 1,
-    "Junior": 2,
+    "Junior": 2,      # Roles requiring 3+ years are automatically excluded
     "Mid-Level": 4,
 }
 
-# Auto-exclude job listings containing these high-seniority phrases
+# Auto-exclude job listings containing high-seniority phrases
 SENIOR_EXCLUSION_PHRASES = [
     "senior engineer",
     "senior developer",
     "staff engineer",
     "principal engineer",
     "lead engineer",
+    "director",
     "10+ years",
     "8+ years",
     "7+ years",
     "6+ years",
     "5+ years",
+    "4+ years",
+    "3+ years",
 ]
 
 # ---------------------------------------------------------------------------
 # MATCHING ENGINE TUNING
 # ---------------------------------------------------------------------------
-# Minimum composite match score (0-100) required to pass into document output
+# Minimum composite match score (0-100) to pass into final output
 MIN_MATCH_SCORE = 35
 
-# How many matched skills = "full credit" for the skills portion of the score.
+# How many matched skills = full credit for the skills component
 SKILL_MATCH_TARGET = 4
 
-# Scoring distribution weights (must total 1.0)
+# Distribution weights (must total 1.0)
 SCORE_WEIGHTS = {
-    "skills": 0.65,
-    "title_relevance": 0.20,
-    "job_type_match": 0.15,
+    "skills": 0.65,          # 65% weight on your target skills
+    "title_relevance": 0.20, # 20% weight on title match
+    "job_type_match": 0.15,  # 15% weight on job type
 }
 
 # ---------------------------------------------------------------------------
-# OPTIONAL AGGREGATORS (Adzuna)
+# OPTIONAL AGGREGATOR CREDENTIALS
 # ---------------------------------------------------------------------------
-# Free account credentials from https://developer.adzuna.com/
-ADZUNA_APP_ID = ""  # e.g. "a1b2c3d4"
-ADZUNA_APP_KEY = ""  # e.g. "9f8e7d6c5b4a3210..."
-ADZUNA_COUNTRY_CODE = "us"  # us, gb, de, in, au, ca, etc.
+ADZUNA_APP_ID = ""
+ADZUNA_APP_KEY = ""
+ADZUNA_COUNTRY_CODE = "us"
 
 # ---------------------------------------------------------------------------
 # OUTPUT SETTINGS

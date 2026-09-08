@@ -2,8 +2,9 @@
 job_sources/lever_api.py
 ------------------------
 Adapter for Lever Postings API.
-Queries public Lever boards (https://api.lever.co/v0/postings/{company}?mode=json)
-without requiring an API key.
+Queries public Lever boards across a global registry of tech companies.
+Focuses on 100% remote, junior-friendly (0-2 YOE), skill-matched opportunities.
+No API key required.
 """
 
 import datetime
@@ -14,8 +15,13 @@ import requests
 
 LEVER_ENDPOINT_TEMPLATE = "https://api.lever.co/v0/postings/{company}?mode=json"
 
+DEFAULT_LEVER_COMPANIES = [
+    "spotify", "palantir", "atlassian", "postman", "auth0", "lever",
+    "deliveroo", "ironclad", "eventbrite", "webflow", "zapier", "fullstory"
+]
+
 _HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 }
 
 _JOB_TYPE_KEYWORDS = {
@@ -30,6 +36,10 @@ _COMMON_TECH_KEYWORDS = {
     "intern", "internship", "sde", "swe", "devops", "cloud", "data", "ui", "ux"
 }
 
+_SENIOR_TITLE_TOKENS = {
+    "senior", "sr", "staff", "principal", "lead", "director", "manager", "head", "vp"
+}
+
 
 def _strip_html(raw_html: str) -> str:
     if not raw_html:
@@ -41,6 +51,12 @@ def _strip_html(raw_html: str) -> str:
 
 def _is_relevant_role(title: str, profile: dict) -> bool:
     title_lower = title.lower()
+    title_tokens = set(re.sub(r"[^\w\s]", " ", title_lower).split())
+
+    if profile.get("proficiency_level") in ("Intern", "Entry-Level", "Junior"):
+        if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
+            return False
+
     target_words = set()
     for t in profile.get("target_titles", []) + [profile.get("role_title", "")]:
         target_words.update(re.sub(r"[^\w\s]", " ", t.lower()).split())
@@ -60,7 +76,7 @@ def _infer_work_mode(workplace_type: str, location: str, title: str, description
     haystack = f"{location} {title} {description[:300]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
-    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack:
+    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack or "wfh" in haystack:
         return "remote"
     return "on-site"
 
@@ -82,7 +98,7 @@ def _format_created_at(epoch_ms) -> str:
     return ""
 
 
-def _fetch_company_board(company_slug: str, profile: dict) -> list:
+def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) -> list:
     url = LEVER_ENDPOINT_TEMPLATE.format(company=company_slug.strip().lower())
     try:
         response = requests.get(url, headers=_HEADERS, timeout=8)
@@ -102,12 +118,16 @@ def _fetch_company_board(company_slug: str, profile: dict) -> list:
 
         categories = job.get("categories", {}) or {}
         commitment = categories.get("commitment", "") or ""
-        location = categories.get("location", "") or "Unspecified"
+        location = categories.get("location", "") or "Remote / Worldwide"
         workplace_type = job.get("workplaceType", "") or ""
 
         desc_plain = job.get("descriptionPlain", "") or _strip_html(job.get("description", ""))
         add_plain = job.get("additionalPlain", "") or _strip_html(job.get("additional", ""))
         full_desc = f"{desc_plain}\n\n{add_plain}".strip()
+
+        work_mode = _infer_work_mode(workplace_type, location, title, full_desc)
+        if remote_only and work_mode != "remote":
+            continue
 
         url_link = job.get("hostedUrl", "") or job.get("applyUrl", "")
         posted_date = _format_created_at(job.get("createdAt"))
@@ -117,7 +137,7 @@ def _fetch_company_board(company_slug: str, profile: dict) -> list:
             "company": company_slug.capitalize(),
             "location": location,
             "job_type": _infer_job_type(commitment, title, full_desc),
-            "work_mode": _infer_work_mode(workplace_type, location, title, full_desc),
+            "work_mode": work_mode,
             "description": full_desc,
             "url": url_link,
             "source": f"Lever ({company_slug})",
@@ -127,16 +147,16 @@ def _fetch_company_board(company_slug: str, profile: dict) -> list:
     return normalized
 
 
-def fetch_jobs(profile: dict, companies: list, max_workers: int = 10, limit: int = 100) -> list:
+def fetch_jobs(profile: dict, companies: list = None, max_workers: int = 15, limit: int = 50) -> list:
     """
-    Fetch relevant listings concurrently from configured Lever company boards.
+    Fetch 100% remote, junior skill-matched listings across Lever boards globally.
     """
-    if not companies:
-        return []
+    target_companies = companies or DEFAULT_LEVER_COMPANIES
+    remote_only = "remote" in profile.get("work_preferences", ["remote"])
 
     all_jobs = []
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {executor.submit(_fetch_company_board, comp, profile): comp for comp in companies}
+        futures = {executor.submit(_fetch_company_board, comp, profile, remote_only): comp for comp in target_companies}
         for future in as_completed(futures):
             try:
                 jobs = future.result()
