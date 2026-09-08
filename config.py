@@ -149,6 +149,14 @@ SENIOR_EXCLUSION_PHRASES = [
 ]
 
 # ---------------------------------------------------------------------------
+# POSTING FRESHNESS
+# ---------------------------------------------------------------------------
+# Listings older than this many days are automatically filtered out.
+# Set to 30 for a broad window, 7 for only the freshest roles.
+# Set to 0 or None to disable date filtering entirely.
+MAX_POSTING_AGE_DAYS = 30
+
+# ---------------------------------------------------------------------------
 # SCORING TUNING
 # ---------------------------------------------------------------------------
 # Only listings that hit this score (0–100) make it into the .docx output

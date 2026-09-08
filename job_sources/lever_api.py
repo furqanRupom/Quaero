@@ -91,10 +91,10 @@ def _infer_work_mode(workplace_type: str, location: str, title: str, description
     if wpt in ("remote", "hybrid", "onsite"):
         return "on-site" if wpt == "onsite" else wpt
 
-    haystack = f"{location} {title} {description[:300]}".lower()
+    haystack = f"{location} {title} {description[:500]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
-    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack or "wfh" in haystack:
+    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack or "wfh" in haystack or "work from home" in haystack:
         return "remote"
     return "on-site"
 

@@ -94,10 +94,10 @@ def _infer_work_mode(location: str, title: str, description: str) -> str:
     Greenhouse doesn't have a dedicated work-mode field, so we infer it from
     keywords in the location string, title, and first 300 chars of description.
     """
-    haystack = f"{location} {title} {description[:300]}".lower()
+    haystack = f"{location} {title} {description[:500]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
-    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack or "wfh" in haystack:
+    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack or "wfh" in haystack or "work from home" in haystack:
         return "remote"
     return "on-site"
 
@@ -145,7 +145,13 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
 
         company_name = job.get("company_name", "") or company_slug.capitalize()
         url_link = job.get("absolute_url", "")
-        posted_date = job.get("updated_at", "") or job.get("first_published", "")
+        # Prefer actual creation/publication date over updated_at (which changes on minor typo edits)
+        posted_date = (
+            job.get("first_published")
+            or job.get("first_published_at")
+            or job.get("created_at")
+            or job.get("updated_at", "")
+        )
 
         normalized.append({
             "title": title,

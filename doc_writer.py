@@ -63,6 +63,9 @@ def _add_job_entry(doc: Document, job: dict, rank: int):
     meta.add_run(f"{job['location']}\n")
     meta.add_run("Work Type: ").bold = True
     meta.add_run(f"{job['job_type'].title()} · {job['work_mode'].title()}\n")
+    if job.get("posted_date"):
+        meta.add_run("Posted Date: ").bold = True
+        meta.add_run(f"{job['posted_date'][:10]}\n")
     meta.add_run("Source: ").bold = True
     meta.add_run(f"{job['source']}")
 

@@ -79,16 +79,16 @@ def _is_relevant_role(title: str, profile: dict) -> bool:
     return any(k in title_lower for k in _COMMON_TECH_KEYWORDS)
 
 
-def _fetch_wellfound_detail(job_info: dict) -> str:
+def _fetch_wellfound_detail(job_info: dict) -> tuple[str, str]:
     """
-    Fetches the full description for a single Wellfound job. Each job page
-    has a JSON-LD script block with @type: JobPosting — we pull the description
-    field from there and strip the HTML.
+    Fetches the full description and posted_date for a single Wellfound job.
+    Each job page has a JSON-LD script block with @type: JobPosting.
+    Returns (description, posted_date).
     """
     job_id = job_info.get("id")
     slug = job_info.get("slug")
     if not job_id or not slug:
-        return ""
+        return "", ""
 
     url = WELLFOUND_DETAIL_TEMPLATE.format(job_id=job_id, slug=slug)
     try:
@@ -99,13 +99,14 @@ def _fetch_wellfound_detail(job_info: dict) -> str:
                 try:
                     data = json.loads(s)
                     if data.get("@type") == "JobPosting":
-                        desc = data.get("description", "")
-                        return _strip_html(desc)
+                        desc = _strip_html(data.get("description", ""))
+                        date_posted = data.get("datePosted", "")
+                        return desc, date_posted
                 except Exception:
                     pass
     except Exception:
         pass
-    return ""
+    return "", ""
 
 
 def fetch_jobs(profile: dict, limit: int = 30) -> list:
@@ -174,10 +175,10 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
 
     # Fetch all descriptions at once rather than one by one
     with ThreadPoolExecutor(max_workers=5) as executor:
-        descriptions = list(executor.map(_fetch_wellfound_detail, candidate_jobs))
+        details = list(executor.map(_fetch_wellfound_detail, candidate_jobs))
 
     normalized = []
-    for job, desc in zip(candidate_jobs, descriptions):
+    for job, (desc, date_posted) in zip(candidate_jobs, details):
         title = job["title"]
         job_id = job["id"]
         slug = job["slug"]
@@ -203,7 +204,7 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
             "description": full_desc,
             "url": url,
             "source": "Wellfound",
-            "posted_date": "",
+            "posted_date": date_posted or "",
         })
 
     return normalized

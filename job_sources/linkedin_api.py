@@ -50,10 +50,10 @@ def _infer_work_mode(location: str, title: str, description: str) -> str:
     and the first 300 characters of the description. Not perfect, but
     catches the vast majority of cases accurately enough.
     """
-    haystack = f"{location} {title} {description[:300]}".lower()
+    haystack = f"{location} {title} {description[:500]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
-    if "remote" in haystack or "wfh" in haystack or "work from home" in haystack or "anywhere" in haystack:
+    if "remote" in haystack or "wfh" in haystack or "work from home" in haystack or "anywhere" in haystack or "distributed team" in haystack:
         return "remote"
     return "on-site"
 
@@ -200,9 +200,9 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
         loc = card["location"]
         wm = _infer_work_mode(loc, title, desc)
         if remote_only and wm != "remote":
-            # LinkedIn's f_WT=2 filter should've handled this, but we verify
-            # against the description just in case the platform slipped one through
-            wm = "remote"
+            # If our inference says it's not remote, skip it rather than
+            # force-labeling it — that was causing on-site jobs to leak through
+            continue
 
         normalized.append({
             "title": title,

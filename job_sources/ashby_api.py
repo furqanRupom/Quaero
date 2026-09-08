@@ -81,10 +81,11 @@ def _is_relevant_role(title: str, profile: dict) -> bool:
     return any(k in title_lower for k in _COMMON_TECH_KEYWORDS)
 
 
-def _infer_work_mode(workplace_type: str, is_remote: bool, location: str, title: str) -> str:
+def _infer_work_mode(workplace_type: str, is_remote: bool, location: str, title: str, description: str = "") -> str:
     """
     Ashby makes this easy — if isRemote is True or workplaceType is "Remote", we're done.
     Only falls back to keyword scanning when those fields are missing or unclear.
+    Now also scans the description as a last resort.
     """
     wpt = (workplace_type or "").lower()
     if wpt == "remote" or is_remote:
@@ -95,10 +96,10 @@ def _infer_work_mode(workplace_type: str, is_remote: bool, location: str, title:
         return "on-site"
 
     # If the structured fields didn't tell us, scan for keywords
-    haystack = f"{location} {title}".lower()
+    haystack = f"{location} {title} {description[:500]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
-    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack:
+    if "remote" in haystack or "anywhere" in haystack or "distributed" in haystack or "wfh" in haystack:
         return "remote"
     return "on-site"
 
@@ -142,14 +143,13 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
         location = job.get("location", "") or "Remote / Worldwide"
         workplace_type = job.get("workplaceType", "")
         is_remote = bool(job.get("isRemote", False))
-        work_mode = _infer_work_mode(workplace_type, is_remote, location, title)
-
-        if remote_only and work_mode != "remote":
-            continue
-
         employment_type = job.get("employmentType", "")
         # Prefer the plain text description if available — it's already clean
         description = job.get("descriptionPlain", "") or _strip_html(job.get("descriptionHtml", ""))
+        work_mode = _infer_work_mode(workplace_type, is_remote, location, title, description)
+
+        if remote_only and work_mode != "remote":
+            continue
         url_link = job.get("jobUrl", "") or job.get("applyUrl", "")
         posted_date = job.get("publishedAt", "")
 

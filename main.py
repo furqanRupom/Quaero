@@ -125,6 +125,7 @@ def main():
         rejection_log=rejection_log,
         near_miss_collector=near_misses,
         skill_match_target=getattr(config, "SKILL_MATCH_TARGET", 0),
+        max_posting_age_days=getattr(config, "MAX_POSTING_AGE_DAYS", 30),
     )
     print(f"Matches passing filters/score:   {len(matched_jobs)}\n")
 

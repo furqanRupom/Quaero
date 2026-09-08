@@ -17,6 +17,7 @@ independently of any particular job portal.
 """
 
 import re
+from datetime import datetime, timezone, timedelta
 
 
 def _normalize(text: str) -> str:
@@ -56,14 +57,82 @@ def _extract_years_required(description: str):
     return max(years_found) if years_found else None
 
 
+def _parse_posted_date(date_str: str) -> datetime | None:
+    """
+    Attempt to parse a posted_date string into a timezone-aware datetime.
+    Handles the various formats returned by different adapters:
+      - ISO date: "2026-09-01"
+      - ISO datetime: "2026-09-01T12:00:00Z" or "2026-09-01T12:00:00+00:00"
+      - Lever-style ISO: "2026-09-01T12:00:00.000Z"
+    Returns None if parsing fails or the string is empty.
+    """
+    if not date_str or not date_str.strip():
+        return None
+
+    date_str = date_str.strip()
+
+    # Try ISO datetime first (handles Z suffix, +00:00 offsets, fractional seconds)
+    for fmt in (
+        "%Y-%m-%dT%H:%M:%S%z",
+        "%Y-%m-%dT%H:%M:%S.%f%z",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S.%f",
+        "%Y-%m-%d",
+    ):
+        try:
+            # Replace 'Z' with '+00:00' for Python's %z
+            normalized = date_str.replace("Z", "+00:00")
+            dt = datetime.strptime(normalized, fmt)
+            # If no timezone, assume UTC
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
+        except ValueError:
+            continue
+
+    return None
+
+
+def _is_posting_fresh(date_str: str, max_age_days: int) -> tuple[bool, str]:
+    """
+    Check if a posting is within the freshness window.
+
+    Returns (is_fresh: bool, reason: str).
+    If the date can't be parsed, the job is considered fresh (benefit of the doubt).
+    """
+    if not max_age_days or max_age_days <= 0:
+        return True, ""
+
+    dt = _parse_posted_date(date_str)
+    if dt is None:
+        # Can't determine age — keep the listing rather than penalize it
+        return True, ""
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max_age_days)
+    if dt < cutoff:
+        age_days = (datetime.now(timezone.utc) - dt).days
+        return False, f"posting is {age_days} days old (max {max_age_days})"
+
+    return True, ""
+
+
 def passes_hard_filters(
-    job: dict, config: dict, max_years: int, senior_exclusion_phrases: list
+    job: dict, config: dict, max_years: int, senior_exclusion_phrases: list,
+    max_posting_age_days: int = 0,
 ) -> tuple:
     """
     Returns (passed: bool, reason: str).
     If passed is False, reason explains exactly why — useful for the rejection
     log that main.py prints at the end of a run.
     """
+    # Posting freshness check — drop stale listings before doing anything else
+    if max_posting_age_days and max_posting_age_days > 0:
+        is_fresh, freshness_reason = _is_posting_fresh(
+            job.get("posted_date", ""), max_posting_age_days
+        )
+        if not is_fresh:
+            return False, freshness_reason
+
     description = _normalize(job.get("description", ""))
     title = _normalize(job.get("title", ""))
 
@@ -200,6 +269,7 @@ def filter_and_score_jobs(
     rejection_log: dict = None,
     near_miss_collector: list = None,
     skill_match_target: int = None,
+    max_posting_age_days: int = 0,
 ) -> list:
     """
     Runs the full pipeline over a list of normalized jobs and returns only
@@ -218,7 +288,11 @@ def filter_and_score_jobs(
 
     for job in jobs:
         passed, reason = passes_hard_filters(
-            job, config, max_years, senior_exclusion_phrases
+            job,
+            config,
+            max_years,
+            senior_exclusion_phrases,
+            max_posting_age_days=max_posting_age_days,
         )
         if not passed:
             if rejection_log is not None:
