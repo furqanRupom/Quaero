@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="quaero.jpg" alt="Quaero — Automated Tech Job Search" width="140" />
+<img src="quaero.png" alt="Quaero — Automated Tech Job Search" width="140" />
 
-# Quaero ⚡
+# Quaero
 
 **Stop searching jobs manually. Let your skills do the hunting.**
 
