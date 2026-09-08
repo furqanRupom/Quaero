@@ -30,29 +30,66 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
-# This pattern only matches a number as a years-of-experience requirement when
-# it's right next to a word like "experience" or "years". That way things like
-# "founded in 2012", "24/7 support", "401k", or "team of 50" don't accidentally
-# get treated as YOE requirements.
-_YEARS_EXPERIENCE_PATTERN = re.compile(
-    r"(\d+)\s*\+?\s*(?:-|to)?\s*(\d+)?\s*\+?\s*years?"
-    r"(?:\s+of)?\s*(?:relevant\s+|professional\s+|working\s+)?experience"
-)
-
-
 def _extract_years_required(description: str):
     """
-    Scans the text for things like '5+ years of experience' or '3-5 years
-    professional experience' and returns the largest number it finds.
-    Returns None if no such pattern exists, so unrelated numbers don't get
-    mistakenly flagged.
+    Scans the text for years-of-experience requirements across multiple phrasing
+    conventions (e.g. '3+ years of experience', '3-5 years professional experience',
+    'minimum 3 years', 'experience: 3+ years', '3+ years building/developing').
+    Returns the minimum required years detected (or maximum if a single threshold is stated),
+    or None if no experience requirement is found.
     """
+    if not description:
+        return None
+
     years_found = []
 
-    for match in _YEARS_EXPERIENCE_PATTERN.finditer(description):
-        years_found.append(int(match.group(1)))
-        if match.group(2):
-            years_found.append(int(match.group(2)))
+    # Pattern 1: 'N(+) (- M) years/yrs [within 8 words] experience/exp/working/building/developing'
+    for m in re.finditer(
+        r"(?:^|\b)(\d+)\s*\+?\s*(?:-|to)?\s*(\d+)?\s*\+?\s*(?:years?|yrs?)\b(?:\s+[\w\-\'\"]+){0,8}\s+(?:experience|exp|working|building|developing|coding|engineering)\b",
+        description,
+        re.I,
+    ):
+        y1 = int(m.group(1))
+        if y1 < 25:  # discard spurious numbers like 2024
+            years_found.append(y1)
+        if m.group(2):
+            y2 = int(m.group(2))
+            if y2 < 25:
+                years_found.append(y2)
+
+    # Pattern 2: 'experience/exp [:/-] [within 6 words] N(+) (- M) years/yrs'
+    for m in re.finditer(
+        r"\b(?:experience|exp)\b(?:\s*[:\-])?(?:\s+[\w\-\'\"]+){0,6}\s+(\d+)\s*\+?\s*(?:-|to)?\s*(\d+)?\s*\+?\s*(?:years?|yrs?)\b",
+        description,
+        re.I,
+    ):
+        y1 = int(m.group(1))
+        if y1 < 25:
+            years_found.append(y1)
+        if m.group(2):
+            y2 = int(m.group(2))
+            if y2 < 25:
+                years_found.append(y2)
+
+    # Pattern 3: 'minimum of N / at least N / requires N years'
+    for m in re.finditer(
+        r"\b(?:minimum\s+(?:of\s+)?|at\s+least\s+|require[sd]?\s+(?:a\s+minimum\s+of\s+)?|must\s+have\s+)(\d+)\s*\+?\s*(?:-|to)?\s*(\d+)?\s*\+?\s*(?:years?|yrs?)\b",
+        description,
+        re.I,
+    ):
+        y1 = int(m.group(1))
+        if y1 < 25:
+            years_found.append(y1)
+        if m.group(2):
+            y2 = int(m.group(2))
+            if y2 < 25:
+                years_found.append(y2)
+
+    # Pattern 4: Direct 'N+ years' shorthand (e.g. '3+ years', '4+ years', '5+ yrs')
+    for m in re.finditer(r"\b(\d+)\+\s*(?:years?|yrs?)\b", description, re.I):
+        y1 = int(m.group(1))
+        if y1 < 25:
+            years_found.append(y1)
 
     return max(years_found) if years_found else None
 
@@ -270,6 +307,8 @@ def filter_and_score_jobs(
     near_miss_collector: list = None,
     skill_match_target: int = None,
     max_posting_age_days: int = 0,
+    min_skills_pct: int = 0,
+    min_title_pct: int = 0,
 ) -> list:
     """
     Runs the full pipeline over a list of normalized jobs and returns only
@@ -303,6 +342,27 @@ def filter_and_score_jobs(
             continue
 
         scored = score_job(job, config, score_weights, skill_match_target)
+
+        # Check skills and title threshold requirements (e.g. 60-70% match)
+        skills_pct = scored["score_breakdown"]["skills_pct"]
+        title_pct = scored["score_breakdown"]["title_pct"]
+
+        if min_skills_pct and skills_pct < min_skills_pct:
+            if rejection_log is not None:
+                category = f"skills match too low ({skills_pct}% < {min_skills_pct}%)"
+                rejection_log[category] = rejection_log.get(category, 0) + 1
+            if near_miss_collector is not None:
+                near_miss_collector.append(scored)
+            continue
+
+        if min_title_pct and title_pct < min_title_pct:
+            if rejection_log is not None:
+                category = f"title relevance too low ({title_pct}% < {min_title_pct}%)"
+                rejection_log[category] = rejection_log.get(category, 0) + 1
+            if near_miss_collector is not None:
+                near_miss_collector.append(scored)
+            continue
+
         if scored["match_score"] >= min_score:
             results.append(scored)
         else:

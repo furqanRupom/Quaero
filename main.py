@@ -126,6 +126,8 @@ def main():
         near_miss_collector=near_misses,
         skill_match_target=getattr(config, "SKILL_MATCH_TARGET", 0),
         max_posting_age_days=getattr(config, "MAX_POSTING_AGE_DAYS", 30),
+        min_skills_pct=getattr(config, "MIN_SKILLS_MATCH_PCT", 0),
+        min_title_pct=getattr(config, "MIN_TITLE_MATCH_PCT", 0),
     )
     print(f"Matches passing filters/score:   {len(matched_jobs)}\n")
 

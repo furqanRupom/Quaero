@@ -160,7 +160,12 @@ MAX_POSTING_AGE_DAYS = 30
 # SCORING TUNING
 # ---------------------------------------------------------------------------
 # Only listings that hit this score (0–100) make it into the .docx output
-MIN_MATCH_SCORE = 35
+MIN_MATCH_SCORE = 60
+
+# Minimum percentage match required for skills and title relevance individually (60-70%)
+# Both must meet their respective threshold to be considered a match.
+MIN_SKILLS_MATCH_PCT = 60
+MIN_TITLE_MATCH_PCT = 60
 
 # How many of your target skills need to appear in a description to count as
 # "full credit" for the skills component. Keeping this at 4 means a listing
@@ -169,9 +174,9 @@ SKILL_MATCH_TARGET = 4
 
 # Weight distribution across the three scoring components (must total 1.0)
 SCORE_WEIGHTS = {
-    "skills": 0.65,          # Skills overlap carries the most weight
-    "title_relevance": 0.20, # Title match matters but isn't everything
-    "job_type_match": 0.15,  # Job type is mostly a sanity check at this point
+    "skills": 0.50,          # Skills overlap
+    "title_relevance": 0.35, # Title match relevance
+    "job_type_match": 0.15,  # Job type arrangement match
 }
 
 # ---------------------------------------------------------------------------
