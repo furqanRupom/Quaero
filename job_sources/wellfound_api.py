@@ -1,8 +1,12 @@
 """
 job_sources/wellfound_api.py
-----------------------------
-Adapter for Wellfound (formerly AngelList Talent).
-Extracts live remote startup tech jobs and descriptions directly without requiring an API key.
+
+Adapter for Wellfound (formerly AngelList Talent) — the go-to board for
+remote-first tech startup jobs. Wellfound doesn't have a public API, but
+their pages are server-side rendered with Next.js, so the full job data is
+embedded in a __NEXT_DATA__ script tag on the jobs page. We parse that,
+filter for remote-only listings, and then fetch each job's detail page
+concurrently to get the full description.
 """
 
 import html
@@ -26,6 +30,8 @@ _JOB_TYPE_KEYWORDS = {
     "contract": ["contract", "contractor", "freelance"],
 }
 
+# General tech-role keywords we use as a fallback when the title doesn't
+# match your exact target titles — helps catch roles phrased differently
 _COMMON_TECH_KEYWORDS = {
     "developer", "engineer", "software", "programmer", "frontend", "front-end",
     "backend", "back-end", "fullstack", "full-stack", "full stack", "web",
@@ -38,6 +44,7 @@ _SENIOR_TITLE_TOKENS = {
 
 
 def _strip_html(raw_html: str) -> str:
+    """Strips HTML tags and entities, returns clean plain text."""
     if not raw_html:
         return ""
     text = html.unescape(raw_html)
@@ -46,14 +53,20 @@ def _strip_html(raw_html: str) -> str:
 
 
 def _is_relevant_role(title: str, profile: dict) -> bool:
+    """
+    Quick relevance check before we bother fetching the full description.
+    Drops senior titles for junior profiles, then checks if the title
+    has any overlap with your target titles or at least looks like a tech role.
+    """
     title_lower = title.lower()
     title_tokens = set(re.sub(r"[^\w\s]", " ", title_lower).split())
 
-    # Discard senior roles for junior profiles
+    # Early bail for junior profiles — senior titles are irrelevant
     if profile.get("proficiency_level") in ("Intern", "Entry-Level", "Junior"):
         if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
             return False
 
+    # Collect all meaningful words from your target title list
     target_words = set()
     for t in profile.get("target_titles", []) + [profile.get("role_title", "")]:
         target_words.update(re.sub(r"[^\w\s]", " ", t.lower()).split())
@@ -62,10 +75,16 @@ def _is_relevant_role(title: str, profile: dict) -> bool:
     if any(w in title_lower for w in target_words if len(w) > 2):
         return True
 
+    # Fallback: at least looks like a tech job?
     return any(k in title_lower for k in _COMMON_TECH_KEYWORDS)
 
 
 def _fetch_wellfound_detail(job_info: dict) -> str:
+    """
+    Fetches the full description for a single Wellfound job. Each job page
+    has a JSON-LD script block with @type: JobPosting — we pull the description
+    field from there and strip the HTML.
+    """
     job_id = job_info.get("id")
     slug = job_info.get("slug")
     if not job_id or not slug:
@@ -75,7 +94,7 @@ def _fetch_wellfound_detail(job_info: dict) -> str:
     try:
         res = requests.get(url, headers=_HEADERS, timeout=8)
         if res.status_code == 200:
-            scripts = re.findall(r"<script type=\"application/ld\+json\">(.*?)</script>", res.text, re.DOTALL)
+            scripts = re.findall(r'<script type="application/ld\+json">(.*?)</script>', res.text, re.DOTALL)
             for s in scripts:
                 try:
                     data = json.loads(s)
@@ -91,7 +110,12 @@ def _fetch_wellfound_detail(job_info: dict) -> str:
 
 def fetch_jobs(profile: dict, limit: int = 30) -> list:
     """
-    Fetch live 100% remote tech jobs from Wellfound matching candidate profile and skills.
+    Fetches live remote startup jobs from Wellfound. The flow is:
+    1. Load the /jobs page and parse the __NEXT_DATA__ Apollo state
+    2. Find all JobListing objects in Apollo cache, keep only remote ones
+    3. Filter by title relevance and resolve company names from __ref pointers
+    4. Fetch full descriptions concurrently for the candidate batch
+    5. Normalize everything into the standard Quaero job schema
     """
     try:
         res = requests.get(WELLFOUND_JOBS_URL, headers=_HEADERS, timeout=10)
@@ -102,7 +126,8 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
         print(f"[Wellfound] Request failed: {exc}")
         return []
 
-    next_data = re.search(r"<script id=\"__NEXT_DATA__\"[^>]*>(.*?)</script>", res.text)
+    # The entire job dataset is embedded in this Next.js script tag
+    next_data = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', res.text)
     if not next_data:
         return []
 
@@ -117,7 +142,7 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
         if not (isinstance(v, dict) and v.get("title")):
             continue
 
-        # Prioritize 100% remote
+        # We only care about 100% remote listings
         is_remote = bool(v.get("remote", False))
         if not is_remote:
             continue
@@ -126,6 +151,7 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
         if not _is_relevant_role(title, profile):
             continue
 
+        # Company info is stored as a __ref pointer to a Startup object in Apollo cache
         sref = v.get("startup", {}).get("__ref")
         sobj = apollo.get(sref, {}) if sref else {}
         company = sobj.get("name", "Tech Startup")
@@ -146,7 +172,7 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
     if not candidate_jobs:
         return []
 
-    # Fetch full descriptions concurrently
+    # Fetch all descriptions at once rather than one by one
     with ThreadPoolExecutor(max_workers=5) as executor:
         descriptions = list(executor.map(_fetch_wellfound_detail, candidate_jobs))
 
@@ -157,7 +183,7 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
         slug = job["slug"]
         url = WELLFOUND_DETAIL_TEMPLATE.format(job_id=job_id, slug=slug) if job_id and slug else "https://wellfound.com/jobs"
 
-        # Determine job type
+        # Guess the job type from the title and description opening
         haystack = f"{title} {desc[:300]}".lower()
         job_type = "full-time"
         for jt, kws in _JOB_TYPE_KEYWORDS.items():

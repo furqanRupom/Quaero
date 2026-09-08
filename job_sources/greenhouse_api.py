@@ -1,10 +1,15 @@
 """
 job_sources/greenhouse_api.py
------------------------------
-Adapter for Greenhouse Job Board API.
-Queries public Greenhouse boards across a global registry of remote-friendly tech companies.
-Focuses on 100% remote, junior-friendly (0-2 YOE), skill-matched opportunities.
-No API key required.
+
+Adapter for the Greenhouse Job Board API. Greenhouse exposes a free, unauthenticated
+REST endpoint for every company that uses it — no API key, no login, nothing.
+We query a curated list of remote-friendly tech companies in parallel and collect
+whatever matches the profile.
+
+API endpoint format:
+  https://boards-api.greenhouse.io/v1/boards/{company}/jobs?content=true
+
+The ?content=true flag is important — without it, descriptions aren't included.
 """
 
 import html
@@ -14,7 +19,8 @@ import requests
 
 GREENHOUSE_ENDPOINT_TEMPLATE = "https://boards-api.greenhouse.io/v1/boards/{company}/jobs?content=true"
 
-# Global registry of tech companies using Greenhouse
+# Companies we query by default when no custom list is provided in config.py.
+# These are all known to post remote-friendly tech roles regularly.
 DEFAULT_GREENHOUSE_COMPANIES = [
     "gitlab", "automattic", "elastic", "stripe", "figma", "datadog",
     "mongodb", "instacart", "gusto", "cloudflare", "affirm", "hashicorp",
@@ -32,6 +38,7 @@ _JOB_TYPE_KEYWORDS = {
     "contract": ["contract", "contractor", "freelance"],
 }
 
+# General tech-role keywords used as a fallback relevance check
 _COMMON_TECH_KEYWORDS = {
     "developer", "engineer", "software", "programmer", "frontend", "front-end",
     "backend", "back-end", "fullstack", "full-stack", "full stack", "web",
@@ -44,6 +51,10 @@ _SENIOR_TITLE_TOKENS = {
 
 
 def _strip_html(raw_html: str) -> str:
+    """
+    Greenhouse descriptions come back as double-escaped HTML (the HTML itself
+    is HTML-entity-encoded), so we unescape once, then strip the tags.
+    """
     if not raw_html:
         return ""
     text = html.unescape(raw_html)
@@ -52,14 +63,20 @@ def _strip_html(raw_html: str) -> str:
 
 
 def _is_relevant_role(title: str, profile: dict) -> bool:
+    """
+    Title-level relevance check — we do this before fetching details to avoid
+    wasting time on roles that obviously don't fit (e.g. "Senior Data Scientist").
+    Returns True if the title matches your targets or at least looks like a tech role.
+    """
     title_lower = title.lower()
     title_tokens = set(re.sub(r"[^\w\s]", " ", title_lower).split())
 
-    # Discard senior roles for junior profiles
+    # Drop senior roles immediately for junior profiles
     if profile.get("proficiency_level") in ("Intern", "Entry-Level", "Junior"):
         if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
             return False
 
+    # Build a set of meaningful words from your target title list
     target_words = set()
     for t in profile.get("target_titles", []) + [profile.get("role_title", "")]:
         target_words.update(re.sub(r"[^\w\s]", " ", t.lower()).split())
@@ -68,10 +85,15 @@ def _is_relevant_role(title: str, profile: dict) -> bool:
     if any(w in title_lower for w in target_words if len(w) > 2):
         return True
 
+    # Fallback: at least loosely looks like a tech role?
     return any(k in title_lower for k in _COMMON_TECH_KEYWORDS)
 
 
 def _infer_work_mode(location: str, title: str, description: str) -> str:
+    """
+    Greenhouse doesn't have a dedicated work-mode field, so we infer it from
+    keywords in the location string, title, and first 300 chars of description.
+    """
     haystack = f"{location} {title} {description[:300]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
@@ -81,6 +103,7 @@ def _infer_work_mode(location: str, title: str, description: str) -> str:
 
 
 def _infer_job_type(title: str, description: str) -> str:
+    """Infers the employment type from the title and description. Defaults to full-time."""
     haystack = f"{title} {description[:400]}".lower()
     for job_type, keywords in _JOB_TYPE_KEYWORDS.items():
         if any(kw in haystack for kw in keywords):
@@ -89,6 +112,12 @@ def _infer_job_type(title: str, description: str) -> str:
 
 
 def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) -> list:
+    """
+    Fetches all open jobs from a single company's Greenhouse board.
+    Returns a list of normalized job dicts, or an empty list if anything fails.
+    Network errors are silently swallowed so one unresponsive company doesn't
+    block all the others running concurrently.
+    """
     url = GREENHOUSE_ENDPOINT_TEMPLATE.format(company=company_slug.strip().lower())
     try:
         response = requests.get(url, headers=_HEADERS, timeout=8)
@@ -110,7 +139,7 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
         description = _strip_html(job.get("content", ""))
         work_mode = _infer_work_mode(raw_location, title, description)
 
-        # Prioritize 100% remote
+        # Skip if not remote and we're in remote-only mode
         if remote_only and work_mode != "remote":
             continue
 
@@ -135,7 +164,9 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
 
 def fetch_jobs(profile: dict, companies: list = None, max_workers: int = 15, limit: int = 100) -> list:
     """
-    Fetch 100% remote, junior skill-matched listings across Greenhouse boards globally.
+    Queries all Greenhouse company boards concurrently and returns a flat list
+    of matching remote junior listings. Uses a thread pool so 20+ boards can
+    be checked in roughly the same time it takes to check one.
     """
     target_companies = companies or DEFAULT_GREENHOUSE_COMPANIES
     remote_only = "remote" in profile.get("work_preferences", ["remote"])

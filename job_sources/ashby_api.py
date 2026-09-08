@@ -1,10 +1,18 @@
 """
 job_sources/ashby_api.py
-------------------------
-Adapter for Ashby Posting API.
-Queries public Ashby boards across high-growth startups globally.
-Focuses on 100% remote, junior-friendly (0-2 YOE), skill-matched opportunities.
-No API key required.
+
+Adapter for the Ashby Job Board API. Ashby is becoming increasingly popular
+with modern AI and developer-tooling companies (Linear, OpenAI, PostHog, Sentry,
+Perplexity, etc.), and like Greenhouse and Lever it has a fully public API
+that requires no authentication.
+
+API endpoint format:
+  https://api.ashbyhq.com/posting-api/job-board/{company}
+
+A nice Ashby feature: listings include a dedicated isRemote boolean and a
+workplaceType field ("Remote", "Hybrid", "InPerson"), so we don't have to
+guess the work mode from keywords most of the time. They also expose both
+descriptionPlain and descriptionHtml, so HTML stripping is rarely needed.
 """
 
 import html
@@ -14,6 +22,7 @@ import requests
 
 ASHBY_ENDPOINT_TEMPLATE = "https://api.ashbyhq.com/posting-api/job-board/{company}"
 
+# Default company registry. You can override with ASHBY_COMPANIES in config.py.
 DEFAULT_ASHBY_COMPANIES = [
     "linear", "retool", "ramp", "openai", "sentry", "posthog", "perplexity",
     "superhuman", "clerk", "dub", "resend", "cal-com", "vapi", "browserbase"
@@ -41,6 +50,7 @@ _SENIOR_TITLE_TOKENS = {
 
 
 def _strip_html(raw_html: str) -> str:
+    """Strips HTML tags and decodes entities. Fallback for when descriptionPlain is missing."""
     if not raw_html:
         return ""
     text = html.unescape(raw_html)
@@ -49,6 +59,10 @@ def _strip_html(raw_html: str) -> str:
 
 
 def _is_relevant_role(title: str, profile: dict) -> bool:
+    """
+    Quick title-level filter before we even look at the description.
+    Drops senior roles for junior profiles, then checks title overlap with your target list.
+    """
     title_lower = title.lower()
     title_tokens = set(re.sub(r"[^\w\s]", " ", title_lower).split())
 
@@ -68,6 +82,10 @@ def _is_relevant_role(title: str, profile: dict) -> bool:
 
 
 def _infer_work_mode(workplace_type: str, is_remote: bool, location: str, title: str) -> str:
+    """
+    Ashby makes this easy — if isRemote is True or workplaceType is "Remote", we're done.
+    Only falls back to keyword scanning when those fields are missing or unclear.
+    """
     wpt = (workplace_type or "").lower()
     if wpt == "remote" or is_remote:
         return "remote"
@@ -76,6 +94,7 @@ def _infer_work_mode(workplace_type: str, is_remote: bool, location: str, title:
     if wpt in ("inperson", "onsite"):
         return "on-site"
 
+    # If the structured fields didn't tell us, scan for keywords
     haystack = f"{location} {title}".lower()
     if "hybrid" in haystack:
         return "hybrid"
@@ -85,6 +104,10 @@ def _infer_work_mode(workplace_type: str, is_remote: bool, location: str, title:
 
 
 def _infer_job_type(employment_type: str, title: str) -> str:
+    """
+    Uses the employmentType field from Ashby first, then falls back to
+    keyword scanning the title if that field is absent or vague.
+    """
     haystack = f"{employment_type} {title}".lower()
     for job_type, keywords in _JOB_TYPE_KEYWORDS.items():
         if any(kw in haystack for kw in keywords):
@@ -93,6 +116,10 @@ def _infer_job_type(employment_type: str, title: str) -> str:
 
 
 def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) -> list:
+    """
+    Fetches and normalizes all open listings from a single Ashby company board.
+    Returns [] on any error to keep the concurrent fetch pool happy.
+    """
     url = ASHBY_ENDPOINT_TEMPLATE.format(company=company_slug.strip().lower())
     try:
         response = requests.get(url, headers=_HEADERS, timeout=8)
@@ -121,6 +148,7 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
             continue
 
         employment_type = job.get("employmentType", "")
+        # Prefer the plain text description if available — it's already clean
         description = job.get("descriptionPlain", "") or _strip_html(job.get("descriptionHtml", ""))
         url_link = job.get("jobUrl", "") or job.get("applyUrl", "")
         posted_date = job.get("publishedAt", "")
@@ -142,7 +170,8 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
 
 def fetch_jobs(profile: dict, companies: list = None, max_workers: int = 15, limit: int = 50) -> list:
     """
-    Fetch 100% remote, junior skill-matched listings across Ashby boards globally.
+    Queries all Ashby company boards concurrently and returns a flat list of
+    matching remote junior listings (up to the limit).
     """
     target_companies = companies or DEFAULT_ASHBY_COMPANIES
     remote_only = "remote" in profile.get("work_preferences", ["remote"])

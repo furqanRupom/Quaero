@@ -1,10 +1,15 @@
 """
 job_sources/lever_api.py
-------------------------
-Adapter for Lever Postings API.
-Queries public Lever boards across a global registry of tech companies.
-Focuses on 100% remote, junior-friendly (0-2 YOE), skill-matched opportunities.
-No API key required.
+
+Adapter for the Lever Postings API. Like Greenhouse, Lever exposes a fully
+public, unauthenticated REST endpoint per company — no API key needed at all.
+
+API endpoint format:
+  https://api.lever.co/v0/postings/{company}?mode=json
+
+A nice thing about Lever is that it provides both HTML and plain-text versions
+of the description (descriptionPlain / additionalPlain), so we don't need to
+do any HTML parsing in most cases.
 """
 
 import datetime
@@ -15,6 +20,8 @@ import requests
 
 LEVER_ENDPOINT_TEMPLATE = "https://api.lever.co/v0/postings/{company}?mode=json"
 
+# Default company registry — all known to use Lever and post remote tech roles.
+# You can override this with LEVER_COMPANIES in config.py.
 DEFAULT_LEVER_COMPANIES = [
     "spotify", "palantir", "atlassian", "postman", "auth0", "lever",
     "deliveroo", "ironclad", "eventbrite", "webflow", "zapier", "fullstory"
@@ -42,6 +49,7 @@ _SENIOR_TITLE_TOKENS = {
 
 
 def _strip_html(raw_html: str) -> str:
+    """Strips HTML tags and decodes entities. Used as a fallback when plain text isn't available."""
     if not raw_html:
         return ""
     text = html.unescape(raw_html)
@@ -50,6 +58,11 @@ def _strip_html(raw_html: str) -> str:
 
 
 def _is_relevant_role(title: str, profile: dict) -> bool:
+    """
+    Title-level relevance check. Drops senior titles for junior profiles,
+    then checks whether the title has meaningful overlap with your target titles.
+    Falls back to a generic tech keyword match if the title doesn't directly overlap.
+    """
     title_lower = title.lower()
     title_tokens = set(re.sub(r"[^\w\s]", " ", title_lower).split())
 
@@ -69,6 +82,11 @@ def _is_relevant_role(title: str, profile: dict) -> bool:
 
 
 def _infer_work_mode(workplace_type: str, location: str, title: str, description: str) -> str:
+    """
+    Lever includes a workplaceType field ("remote", "hybrid", "onsite") in newer
+    postings. When that's present, we use it directly. Otherwise we fall back to
+    keyword scanning across location + title + description.
+    """
     wpt = (workplace_type or "").lower()
     if wpt in ("remote", "hybrid", "onsite"):
         return "on-site" if wpt == "onsite" else wpt
@@ -82,6 +100,10 @@ def _infer_work_mode(workplace_type: str, location: str, title: str, description
 
 
 def _infer_job_type(commitment: str, title: str, description: str) -> str:
+    """
+    Lever has a 'commitment' field in categories (e.g. "Full-Time", "Internship").
+    We check that first, then fall back to keyword scanning if it's missing.
+    """
     haystack = f"{commitment} {title} {description[:300]}".lower()
     for job_type, keywords in _JOB_TYPE_KEYWORDS.items():
         if any(kw in haystack for kw in keywords):
@@ -90,6 +112,10 @@ def _infer_job_type(commitment: str, title: str, description: str) -> str:
 
 
 def _format_created_at(epoch_ms) -> str:
+    """
+    Lever stores the posting date as a Unix timestamp in milliseconds.
+    Converts to an ISO 8601 string, or returns empty string if it looks invalid.
+    """
     try:
         if isinstance(epoch_ms, (int, float)) and epoch_ms > 0:
             return datetime.datetime.fromtimestamp(epoch_ms / 1000.0, datetime.timezone.utc).isoformat()
@@ -99,6 +125,10 @@ def _format_created_at(epoch_ms) -> str:
 
 
 def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) -> list:
+    """
+    Fetches and normalizes all open listings from a single Lever company board.
+    Returns [] on any error so failures don't block other concurrent fetches.
+    """
     url = LEVER_ENDPOINT_TEMPLATE.format(company=company_slug.strip().lower())
     try:
         response = requests.get(url, headers=_HEADERS, timeout=8)
@@ -121,6 +151,7 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
         location = categories.get("location", "") or "Remote / Worldwide"
         workplace_type = job.get("workplaceType", "") or ""
 
+        # Prefer plain text fields — they're cleaner and don't need HTML parsing
         desc_plain = job.get("descriptionPlain", "") or _strip_html(job.get("description", ""))
         add_plain = job.get("additionalPlain", "") or _strip_html(job.get("additional", ""))
         full_desc = f"{desc_plain}\n\n{add_plain}".strip()
@@ -149,7 +180,8 @@ def _fetch_company_board(company_slug: str, profile: dict, remote_only: bool) ->
 
 def fetch_jobs(profile: dict, companies: list = None, max_workers: int = 15, limit: int = 50) -> list:
     """
-    Fetch 100% remote, junior skill-matched listings across Lever boards globally.
+    Queries all Lever company boards concurrently and returns the combined
+    list of remote junior listings (up to the limit).
     """
     target_companies = companies or DEFAULT_LEVER_COMPANIES
     remote_only = "remote" in profile.get("work_preferences", ["remote"])

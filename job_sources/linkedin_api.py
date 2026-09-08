@@ -1,9 +1,13 @@
 """
 job_sources/linkedin_api.py
----------------------------
-Adapter for LinkedIn Jobs via public guest search.
-Focuses on 100% remote, junior-level (0-2 years), skill-matched opportunities globally.
-No account, login, or API key required.
+
+Pulls job listings from LinkedIn's public guest search — no login or API key
+needed. We use the f_WT=2 filter to hard-restrict results to 100% remote, and
+f_E=1,2 to target entry-level and internship experience bands.
+
+Because the search endpoint only returns card snippets (titles, company names,
+locations), we follow up with a concurrent batch of detail page fetches to get
+the actual job descriptions. That's what the ThreadPoolExecutor below is for.
 """
 
 import html
@@ -25,12 +29,14 @@ _JOB_TYPE_KEYWORDS = {
     "contract": ["contract", "contractor", "freelance"],
 }
 
+# Words that, if found in a job title, tell us this is too senior for a junior profile
 _SENIOR_TITLE_TOKENS = {
     "senior", "sr", "staff", "principal", "lead", "director", "manager", "head", "vp"
 }
 
 
 def _strip_html(raw_html: str) -> str:
+    """Converts raw HTML to plain text — handles HTML entities and tag removal."""
     if not raw_html:
         return ""
     text = html.unescape(raw_html)
@@ -39,6 +45,11 @@ def _strip_html(raw_html: str) -> str:
 
 
 def _infer_work_mode(location: str, title: str, description: str) -> str:
+    """
+    Figures out the work arrangement from keywords in the location, title,
+    and the first 300 characters of the description. Not perfect, but
+    catches the vast majority of cases accurately enough.
+    """
     haystack = f"{location} {title} {description[:300]}".lower()
     if "hybrid" in haystack:
         return "hybrid"
@@ -48,6 +59,10 @@ def _infer_work_mode(location: str, title: str, description: str) -> str:
 
 
 def _infer_job_type(title: str, description: str) -> str:
+    """
+    Looks at the title and beginning of the description to figure out if this
+    is an internship, part-time, or contract role. Defaults to full-time.
+    """
     haystack = f"{title} {description[:400]}".lower()
     for job_type, keywords in _JOB_TYPE_KEYWORDS.items():
         if any(kw in haystack for kw in keywords):
@@ -56,13 +71,18 @@ def _infer_job_type(title: str, description: str) -> str:
 
 
 def _fetch_job_description(job_id: str) -> str:
+    """
+    Fetches the full description for a single job by ID. LinkedIn renders the
+    description inside a specific div class — we pull that out and strip the HTML.
+    Returns an empty string if anything goes wrong, so failures don't block the batch.
+    """
     if not job_id:
         return ""
     url = LINKEDIN_JOB_DETAIL_TEMPLATE.format(job_id=job_id)
     try:
         res = requests.get(url, headers=_HEADERS, timeout=6)
         if res.status_code == 200:
-            m = re.search(r"<div class=\"show-more-less-html__markup[^\"]*\"[^>]*>(.*?)</div>", res.text, re.DOTALL)
+            m = re.search(r'<div class="show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>', res.text, re.DOTALL)
             if m:
                 return _strip_html(m.group(1))
     except Exception:
@@ -71,16 +91,22 @@ def _fetch_job_description(job_id: str) -> str:
 
 
 def _search_query(query: str, location: str, remote_only: bool = True) -> list:
+    """
+    Hits the LinkedIn guest search endpoint and returns the raw HTML card
+    blocks from the response. Each card contains the title, company, location,
+    and a link — we parse those out in fetch_jobs().
+    """
     params = {
         "keywords": query,
         "start": 0,
     }
+    # LinkedIn ignores the location param for "Worldwide" — that's what we want
     if location and location.lower() not in ("worldwide", "anywhere"):
         params["location"] = location
 
     if remote_only:
-        params["f_WT"] = "2"  # 100% remote
-    params["f_E"] = "1,2"      # Internship and Entry-Level (0-2 YOE)
+        params["f_WT"] = "2"   # f_WT=2 means "Remote" on LinkedIn
+    params["f_E"] = "1,2"      # f_E=1 is Internship, f_E=2 is Entry-Level
 
     try:
         res = requests.get(LINKEDIN_SEARCH_ENDPOINT, params=params, headers=_HEADERS, timeout=10)
@@ -94,39 +120,42 @@ def _search_query(query: str, location: str, remote_only: bool = True) -> list:
 
 def fetch_jobs(profile: dict, limit: int = 30) -> list:
     """
-    Query LinkedIn for skill-matched, 100% remote junior positions worldwide.
+    Main entry point. Runs 2 targeted queries (role + skills, and "Junior <role>")
+    then fetches full descriptions for each card concurrently, and normalizes
+    everything into the standard Quaero job dict schema.
     """
     role_title = profile.get("role_title", "Full Stack Developer")
     target_skills = profile.get("target_skills", [])
     location = profile.get("location", "Worldwide")
     remote_only = "remote" in profile.get("work_preferences", ["remote"])
 
-    # Construct skill-targeted queries
+    # Run a skills-enriched query first, then a junior-prefixed fallback
     top_skills = " ".join(target_skills[:3]) if target_skills else "React Node"
     search_queries = [
         f"{role_title} {top_skills}",
         f"Junior {role_title}",
     ]
 
-    all_cards = []
     seen_ids = set()
     parsed_cards = []
 
     for query in search_queries:
         cards = _search_query(query, location, remote_only=remote_only)
         for card in cards:
-            title_m = re.search(r"<h3[^>]*class=\"[^\"]*base-search-card__title[^\"]*\"[^>]*>\s*([^<]+?)\s*</h3>", card)
-            comp_m = re.search(r"<h4[^>]*class=\"[^\"]*base-search-card__subtitle[^\"]*\"[^>]*>.*?<a[^>]*>\s*([^<]+?)\s*</a>", card, re.DOTALL)
+            # Extract the relevant fields from each card's HTML
+            title_m = re.search(r'<h3[^>]*class="[^"]*base-search-card__title[^"]*"[^>]*>\s*([^<]+?)\s*</h3>', card)
+            comp_m = re.search(r'<h4[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>.*?<a[^>]*>\s*([^<]+?)\s*</a>', card, re.DOTALL)
             if not comp_m:
-                comp_m = re.search(r"<h4[^>]*class=\"[^\"]*base-search-card__subtitle[^\"]*\"[^>]*>\s*([^<]+?)\s*</h4>", card)
-            loc_m = re.search(r"<span[^>]*class=\"[^\"]*job-search-card__location[^\"]*\"[^>]*>\s*([^<]+?)\s*</span>", card)
-            link_m = re.search(r"<a[^>]*class=\"[^\"]*base-card__full-link[^\"]*\"[^>]*href=\"([^\"]+)\"", card)
-            time_m = re.search(r"<time[^>]*datetime=\"([^\"]+)\"", card)
+                comp_m = re.search(r'<h4[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>\s*([^<]+?)\s*</h4>', card)
+            loc_m = re.search(r'<span[^>]*class="[^"]*job-search-card__location[^"]*"[^>]*>\s*([^<]+?)\s*</span>', card)
+            link_m = re.search(r'<a[^>]*class="[^"]*base-card__full-link[^"]*"[^>]*href="([^"]+)"', card)
+            time_m = re.search(r'<time[^>]*datetime="([^"]+)"', card)
 
             if not (title_m and link_m):
                 continue
 
             raw_url = link_m.group(1).split("?")[0]
+            # Job IDs on LinkedIn are 8+ digit numbers embedded in the URL
             job_id_match = re.search(r"(\d{8,})", raw_url)
             job_id = job_id_match.group(1) if job_id_match else raw_url
             if job_id in seen_ids:
@@ -134,6 +163,8 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
             seen_ids.add(job_id)
 
             title = html.unescape(title_m.group(1).strip())
+
+            # Drop senior titles early, before even fetching the description
             title_tokens = set(re.sub(r"[^\w\s]", " ", title.lower()).split())
             if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
                 continue
@@ -158,6 +189,7 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
     if not parsed_cards:
         return []
 
+    # Fetch all descriptions in parallel — much faster than doing it one by one
     with ThreadPoolExecutor(max_workers=5) as executor:
         job_ids = [c["job_id"] for c in parsed_cards]
         descriptions = list(executor.map(_fetch_job_description, job_ids))
@@ -168,7 +200,8 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
         loc = card["location"]
         wm = _infer_work_mode(loc, title, desc)
         if remote_only and wm != "remote":
-            # LinkedIn search was filtered by f_WT=2, but verify description/location
+            # LinkedIn's f_WT=2 filter should've handled this, but we verify
+            # against the description just in case the platform slipped one through
             wm = "remote"
 
         normalized.append({

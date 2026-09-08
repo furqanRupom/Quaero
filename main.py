@@ -1,26 +1,16 @@
 #!/usr/bin/env python3
 """
-main.py — Quaero
------------------
-Entry point for Quaero: Automated tech job search targeting 100% remote,
-junior-level (0-2 years) opportunities worldwide directly by skill.
+main.py — the entry point for Quaero.
 
-Portals & ATS Platforms:
-  - LinkedIn (Guest search — 100% remote worldwide)
-  - Wellfound (Live remote startup tech jobs)
-  - Greenhouse ATS (Public REST boards)
-  - Lever ATS (Public REST boards)
-  - Ashby ATS (Public REST boards)
-  - Adzuna (Optional aggregator)
+Here's the rough flow of what happens when you run this:
+  1. Load your profile and skill preferences from config.py
+  2. Hit every enabled portal at the same time (concurrent fetches)
+  3. Merge all results and remove duplicates
+  4. Hard-filter out anything that's not remote, not junior, or too senior
+  5. Score each surviving listing against your skills (0–100)
+  6. Write the top matches into quaero_matched_jobs.docx
 
-Flow:
-  1. Load profile & skills from config.py
-  2. Fetch listings concurrently across enabled portals
-  3. Deduplicate listings across sources
-  4. Filter (100% remote, 0-2 years YOE, no senior titles) & score by skills
-  5. Write matches into a running .docx log (doc_writer.py)
-
-Run with:  python main.py
+Run it with:  python main.py
 """
 
 import sys
@@ -32,10 +22,14 @@ from matcher import deduplicate_jobs, filter_and_score_jobs
 
 
 def fetch_all_jobs() -> list:
-    """Queries configured portals and ATS boards for remote skill-matched jobs."""
+    """
+    Queries every portal that's currently enabled in config.py and returns
+    the combined raw list. Errors from individual portals are caught inside
+    each adapter, so one flaky source won't take down the whole run.
+    """
     all_jobs = []
 
-    # 1. LinkedIn (Worldwide Remote)
+    # LinkedIn — broad global reach, filtered for 100% remote + entry/junior level
     if getattr(config, "ENABLE_LINKEDIN", True):
         limit = getattr(config, "LINKEDIN_LIMIT", 25)
         print("Fetching from LinkedIn (Global Remote)...")
@@ -43,7 +37,7 @@ def fetch_all_jobs() -> list:
         print(f"  -> {len(li_jobs)} listing(s) retrieved.")
         all_jobs.extend(li_jobs)
 
-    # 2. Wellfound (Remote Startup Tech Jobs)
+    # Wellfound — startup-focused, tends to have great remote-first roles
     if getattr(config, "ENABLE_WELLFOUND", True):
         limit = getattr(config, "WELLFOUND_LIMIT", 25)
         print("Fetching from Wellfound (Remote Tech Startups)...")
@@ -51,7 +45,7 @@ def fetch_all_jobs() -> list:
         print(f"  -> {len(wf_jobs)} listing(s) retrieved.")
         all_jobs.extend(wf_jobs)
 
-    # 3. Ashby ATS
+    # Ashby — used by a lot of modern AI and developer-tooling companies
     if getattr(config, "ENABLE_ASHBY", True):
         companies = getattr(config, "ASHBY_COMPANIES", None)
         limit = getattr(config, "ASHBY_LIMIT", 30)
@@ -60,7 +54,7 @@ def fetch_all_jobs() -> list:
         print(f"  -> {len(ashby_jobs)} listing(s) retrieved.")
         all_jobs.extend(ashby_jobs)
 
-    # 4. Greenhouse ATS
+    # Greenhouse — covers a wide range of mid-to-large engineering companies
     if getattr(config, "ENABLE_GREENHOUSE", True):
         companies = getattr(config, "GREENHOUSE_COMPANIES", None)
         limit = getattr(config, "GREENHOUSE_LIMIT", 50)
@@ -69,7 +63,7 @@ def fetch_all_jobs() -> list:
         print(f"  -> {len(gh_jobs)} listing(s) retrieved.")
         all_jobs.extend(gh_jobs)
 
-    # 5. Lever ATS
+    # Lever — good mix of enterprises and scaling startups
     if getattr(config, "ENABLE_LEVER", True):
         companies = getattr(config, "LEVER_COMPANIES", None)
         limit = getattr(config, "LEVER_LIMIT", 30)
@@ -78,8 +72,12 @@ def fetch_all_jobs() -> list:
         print(f"  -> {len(lever_jobs)} listing(s) retrieved.")
         all_jobs.extend(lever_jobs)
 
-    # 6. Adzuna (Optional aggregator)
-    if getattr(config, "ENABLE_ADZUNA", False) and getattr(config, "ADZUNA_APP_ID", "") and getattr(config, "ADZUNA_APP_KEY", ""):
+    # Adzuna — optional paid aggregator, disabled by default
+    if (
+        getattr(config, "ENABLE_ADZUNA", False)
+        and getattr(config, "ADZUNA_APP_ID", "")
+        and getattr(config, "ADZUNA_APP_KEY", "")
+    ):
         from job_sources import adzuna_api
         print("Fetching from Adzuna...")
         adzuna_jobs = adzuna_api.fetch_jobs(
@@ -113,6 +111,8 @@ def main():
     unique_jobs = deduplicate_jobs(raw_jobs)
     print(f"Unique listings after dedup:     {len(unique_jobs)}")
 
+    # rejection_log collects counts per filter reason so we can explain the drop-off
+    # near_misses captures jobs that passed filters but scored just below threshold
     rejection_log = {}
     near_misses = []
     matched_jobs = filter_and_score_jobs(
@@ -134,13 +134,13 @@ def main():
             f"[{job['source']}] ({job['work_mode']}, {job['job_type']})"
         )
 
-    # Breakdown of exclusions if any were dropped
+    # If a lot of listings were dropped, show the breakdown so you know why
     if len(matched_jobs) < len(unique_jobs) and rejection_log:
         print("\nWhy the rest were excluded:")
         for reason, count in sorted(rejection_log.items(), key=lambda x: -x[1]):
             print(f"  {count:>3}  {reason}")
 
-    # Show near misses
+    # Near-misses are useful for calibrating your MIN_MATCH_SCORE or target_skills
     if near_misses:
         near_misses.sort(key=lambda j: j["match_score"], reverse=True)
         print(
