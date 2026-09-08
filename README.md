@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="quaero.jpg" alt="Quaero — Automated Tech Job Search" width="100%" />
+<img src="quaero.jpg" alt="Quaero — Automated Tech Job Search" width="140" />
 
 # Quaero ⚡
 
@@ -23,13 +23,13 @@ Quaero cuts through all of that by going straight to the source. It queries the 
 
 ## What it covers
 
-| Portal | How Quaero accesses it | Best for |
-| :--- | :--- | :--- |
-| **LinkedIn** | Public guest search (no login) | Broad global reach, diverse companies |
-| **Wellfound** | Live job feed (no API key) | Seed to Series C tech startups |
-| **Ashby** | Official public REST API | AI companies, dev tooling (Linear, OpenAI, PostHog, Sentry) |
-| **Greenhouse** | Official public REST API | Mid-to-large engineering companies (Stripe, Figma, Coinbase) |
-| **Lever** | Official public REST API | Tech enterprises and scaling startups (Spotify, Palantir) |
+| Portal         | How Quaero accesses it         | Best for                                                     |
+| :------------- | :----------------------------- | :----------------------------------------------------------- |
+| **LinkedIn**   | Public guest search (no login) | Broad global reach, diverse companies                        |
+| **Wellfound**  | Live job feed (no API key)     | Seed to Series C tech startups                               |
+| **Ashby**      | Official public REST API       | AI companies, dev tooling (Linear, OpenAI, PostHog, Sentry)  |
+| **Greenhouse** | Official public REST API       | Mid-to-large engineering companies (Stripe, Figma, Coinbase) |
+| **Lever**      | Official public REST API       | Tech enterprises and scaling startups (Spotify, Palantir)    |
 
 All free. No API keys required for any of these.
 
@@ -93,12 +93,14 @@ GREENHOUSE_LIMIT = 50  # How many Greenhouse listings per run
 Every listing that comes in goes through two stages before it makes it into your document.
 
 **Stage 1 — Hard filters.** A job is dropped immediately if any of these are true:
+
 - It's not 100% remote
 - The title contains a seniority word (`senior`, `sr`, `staff`, `principal`, `lead`, `director`, `manager`, `head`, `vp`)
 - The description requires more than 2 years of experience
 - The job type isn't in your target list
 
 **Stage 2 — Skills scoring.** Jobs that survive get a 0–100 score:
+
 - 65% comes from how many of your target skills appear in the description
 - 20% comes from how well the job title matches your target titles
 - 15% comes from job type alignment
