@@ -14,9 +14,12 @@ from job_sources import (
     adzuna_api,
     ashby_api,
     greenhouse_api,
+    jobicy_api,
     lever_api,
     linkedin_api,
     wellfound_api,
+    workable_api,
+    weworkremotely_api,
 )
 
 log = logging.getLogger(__name__)
@@ -24,14 +27,18 @@ log = logging.getLogger(__name__)
 EventCallback = Callable[[str, str, dict], None]
 
 # Order intentionally matches the original CLI: LinkedIn → Wellfound → Ashby →
-# Greenhouse → Lever → Adzuna. Deduplication keeps the first occurrence, so
-# changing this order changes which source wins for duplicate listings.
+# Greenhouse → Lever → Workable → We Work Remotely → Jobicy → Adzuna.
+# Deduplication keeps the first occurrence, so changing this order changes which
+# source wins for duplicate listings.
 SOURCE_ORDER = [
     ("linkedin", "LinkedIn", linkedin_api),
     ("wellfound", "Wellfound", wellfound_api),
     ("ashby", "Ashby", ashby_api),
     ("greenhouse", "Greenhouse", greenhouse_api),
     ("lever", "Lever", lever_api),
+    ("workable", "Workable", workable_api),
+    ("weworkremotely", "We Work Remotely", weworkremotely_api),
+    ("jobicy", "Jobicy", jobicy_api),
     ("adzuna", "Adzuna", adzuna_api),
 ]
 
@@ -116,6 +123,12 @@ def fetch_all_jobs(
                 jobs = linkedin_api.fetch_jobs(profile, limit=limit)
             elif key == "wellfound":
                 jobs = wellfound_api.fetch_jobs(profile, limit=limit)
+            elif key == "workable":
+                jobs = workable_api.fetch_jobs(profile, limit=limit)
+            elif key == "weworkremotely":
+                jobs = weworkremotely_api.fetch_jobs(profile, limit=limit)
+            elif key == "jobicy":
+                jobs = jobicy_api.fetch_jobs(profile, limit=limit)
             elif key in _COMPANY_LIST_KEYS:
                 jobs = module.fetch_jobs(
                     profile,

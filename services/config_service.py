@@ -29,7 +29,17 @@ USER_CONFIG_PATH = DATA_DIR / "user_config.json"
 PROFICIENCY_LEVELS = ["Intern", "Entry-Level", "Junior", "Mid-Level"]
 WORK_MODES = ["remote", "hybrid", "on-site"]
 JOB_TYPES = ["internship", "full-time", "part-time", "contract"]
-SOURCE_KEYS = ["linkedin", "wellfound", "greenhouse", "lever", "ashby", "adzuna"]
+SOURCE_KEYS = [
+    "linkedin",
+    "wellfound",
+    "greenhouse",
+    "lever",
+    "ashby",
+    "workable",
+    "weworkremotely",
+    "jobicy",
+    "adzuna",
+]
 ATS_SOURCE_KEYS = ["greenhouse", "lever", "ashby"]
 
 SOURCE_LABELS = {
@@ -38,6 +48,9 @@ SOURCE_LABELS = {
     "greenhouse": "Greenhouse",
     "lever": "Lever",
     "ashby": "Ashby",
+    "workable": "Workable",
+    "weworkremotely": "We Work Remotely",
+    "jobicy": "Jobicy",
     "adzuna": "Adzuna",
 }
 
@@ -47,6 +60,9 @@ SOURCE_DESCRIPTIONS = {
     "greenhouse": "Public ATS boards from product and engineering companies.",
     "lever": "Public ATS boards from enterprises and growing startups.",
     "ashby": "Public ATS boards, especially modern AI and dev-tool companies.",
+    "workable": "Public Workable job search across thousands of employers.",
+    "weworkremotely": "Curated remote tech jobs from public RSS feeds.",
+    "jobicy": "Curated remote jobs from Jobicy's public API.",
     "adzuna": "Optional aggregator. Requires free Adzuna API credentials.",
 }
 
@@ -108,6 +124,20 @@ def _default_config() -> dict:
             "ashby": {
                 "enabled": bool(getattr(default_config, "ENABLE_ASHBY", True)),
                 "limit": getattr(default_config, "ASHBY_LIMIT", 30),
+            },
+            "workable": {
+                "enabled": bool(getattr(default_config, "ENABLE_WORKABLE", True)),
+                "limit": getattr(default_config, "WORKABLE_LIMIT", 30),
+            },
+            "weworkremotely": {
+                "enabled": bool(
+                    getattr(default_config, "ENABLE_WEWORKREMOTELY", True)
+                ),
+                "limit": getattr(default_config, "WEWORKREMOTELY_LIMIT", 30),
+            },
+            "jobicy": {
+                "enabled": bool(getattr(default_config, "ENABLE_JOBICY", True)),
+                "limit": getattr(default_config, "JOBICY_LIMIT", 30),
             },
             "adzuna": {
                 "enabled": bool(getattr(default_config, "ENABLE_ADZUNA", False)),

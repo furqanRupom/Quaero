@@ -105,6 +105,9 @@ ENABLE_WELLFOUND = True  # Remote-first tech startups
 ENABLE_GREENHOUSE = True  # Greenhouse ATS (GitLab, Stripe, Figma, Coinbase, etc.)
 ENABLE_LEVER = True  # Lever ATS (Spotify, Postman, Atlassian, etc.)
 ENABLE_ASHBY = True  # Ashby ATS (Linear, Sentry, OpenAI, PostHog, etc.)
+ENABLE_WORKABLE = True  # Workable public job search (no API key)
+ENABLE_WEWORKREMOTELY = True  # We Work Remotely public RSS feeds
+ENABLE_JOBICY = True  # Jobicy public remote jobs API (no API key)
 ENABLE_ADZUNA = False  # Optional — needs API credentials below
 
 # How many listings to pull per source per run
@@ -113,6 +116,9 @@ WELLFOUND_LIMIT = 25
 GREENHOUSE_LIMIT = 50
 LEVER_LIMIT = 30
 ASHBY_LIMIT = 30
+WORKABLE_LIMIT = 30
+WEWORKREMOTELY_LIMIT = 30
+JOBICY_LIMIT = 30
 
 # Custom company slug lists for each ATS. If you leave these as None,
 # each adapter falls back to its own built-in global registry.

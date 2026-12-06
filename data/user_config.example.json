@@ -12,6 +12,9 @@
     "greenhouse": { "enabled": true, "limit": 50 },
     "lever": { "enabled": true, "limit": 30 },
     "ashby": { "enabled": true, "limit": 30 },
+    "workable": { "enabled": true, "limit": 30 },
+    "weworkremotely": { "enabled": true, "limit": 30 },
+    "jobicy": { "enabled": true, "limit": 30 },
     "adzuna": {
       "enabled": false,
       "limit": 30,

@@ -7,13 +7,14 @@
 **Stop searching jobs manually. Let your skills do the hunting.**
 
 Quaero is a local-first job search tool for tech roles. It aggregates listings from
-LinkedIn, Wellfound, Greenhouse, Lever, Ashby, and optionally Adzuna, removes the
-noise, and ranks every remaining listing against your skills and experience
-guardrails. Use it from a clean web dashboard or the original command line.
+LinkedIn, Wellfound, Greenhouse, Lever, Ashby, Workable, We Work Remotely,
+Jobicy, and optionally Adzuna, removes the noise, and ranks every remaining
+listing against your skills and experience guardrails. Use it from a clean web
+dashboard or the original command line.
 
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Portals](https://img.shields.io/badge/Portals-LinkedIn%20%7C%20Wellfound%20%7C%20Greenhouse%20%7C%20Lever%20%7C%20Ashby-purple.svg)](#supported-sources)
+[![Portals](https://img.shields.io/badge/Portals-LinkedIn%20%7C%20Wellfound%20%7C%20Greenhouse%20%7C%20Lever%20%7C%20Ashby%20%7C%20Workable%20%7C%20We%20Work%20Remotely%20%7C%20Jobicy-purple.svg)](#supported-sources)
 
 </div>
 
@@ -60,9 +61,12 @@ job boards you choose to query.
 | **Ashby**      | Official public REST API       | AI companies and dev tooling (Linear, OpenAI, PostHog, Sentry) |
 | **Greenhouse** | Official public REST API       | Mid-to-large engineering companies (Stripe, Figma, Coinbase) |
 | **Lever**      | Official public REST API       | Tech enterprises and scaling startups (Spotify, Palantir)    |
+| **Workable**   | Official public job search API | Thousands of employers, with remote/employment metadata     |
+| **We Work Remotely** | Public RSS feeds         | Curated remote-only tech roles                              |
+| **Jobicy**     | Official public JSON API       | Curated remote jobs with type and seniority metadata        |
 | **Adzuna**     | Official REST API (optional)   | Broader aggregator coverage; requires free API credentials   |
 
-The first five need no API keys. Adzuna is disabled by default and only runs
+The first eight need no API keys. Adzuna is disabled by default and only runs
 after you add an App ID and App key in **Settings**.
 
 ## Requirements
@@ -221,6 +225,9 @@ Quaero/
 │   ├── ashby_api.py           ← Ashby ATS adapter
 │   ├── greenhouse_api.py      ← Greenhouse ATS adapter
 │   ├── lever_api.py           ← Lever ATS adapter
+│   ├── workable_api.py        ← Workable public job search adapter
+│   ├── weworkremotely_api.py  ← We Work Remotely RSS adapter
+│   ├── jobicy_api.py          ← Jobicy public remote jobs adapter
 │   └── adzuna_api.py          ← Optional Adzuna aggregator
 ├── templates/                 ← Jinja2 pages and icons
 ├── static/

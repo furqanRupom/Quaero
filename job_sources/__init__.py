@@ -7,6 +7,9 @@ Adapters for tech job portals and ATS platforms:
 - Greenhouse ATS (greenhouse_api.py)
 - Lever ATS (lever_api.py)
 - Ashby ATS (ashby_api.py)
+- Workable public job search (workable_api.py)
+- We Work Remotely RSS (weworkremotely_api.py)
+- Jobicy public remote jobs API (jobicy_api.py)
 - Adzuna (adzuna_api.py)
 
 Every adapter returns job listings normalized to this shared schema:
