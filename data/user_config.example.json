@@ -1,0 +1,30 @@
+{
+  "profile": {
+    "role_title": "Frontend Developer",
+    "proficiency_level": "Junior",
+    "work_preferences": ["remote"],
+    "target_job_types": ["internship", "full-time", "part-time", "contract"],
+    "locations": ["Worldwide"]
+  },
+  "sources": {
+    "linkedin": { "enabled": true, "limit": 25 },
+    "wellfound": { "enabled": true, "limit": 25 },
+    "greenhouse": { "enabled": true, "limit": 50 },
+    "lever": { "enabled": true, "limit": 30 },
+    "ashby": { "enabled": true, "limit": 30 },
+    "adzuna": {
+      "enabled": false,
+      "limit": 30,
+      "country_code": "us"
+    }
+  },
+  "guardrails": {
+    "max_posting_age_days": 30
+  },
+  "scoring": {
+    "min_match_score": 60,
+    "min_skills_pct": 60,
+    "min_title_pct": 60,
+    "skill_match_target": 4
+  }
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#08090a">
+  <title>{% block title %}Quaero{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('quaero-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (error) { /* localStorage can be unavailable */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body>
+  {% import "_icons.html" as icons %}
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="{{ url_for('pages.dashboard') }}" aria-label="Quaero dashboard">
+        <span class="brand-mark" aria-hidden="true">Q</span>
+        <span class="brand-copy">
+          <strong>Quaero</strong>
+          <small>job search, refined</small>
+        </span>
+      </a>
+
+      <nav class="nav" aria-label="Primary navigation">
+        <a class="nav-link {% if page == 'dashboard' %}is-active{% endif %}" href="{{ url_for('pages.dashboard') }}">
+          {{ icons.icon('dashboard') }}
+          <span>Dashboard</span>
+        </a>
+        <a class="nav-link {% if page == 'results' %}is-active{% endif %}" href="{{ url_for('pages.results') }}">
+          {{ icons.icon('results') }}
+          <span>Results</span>
+        </a>
+        <a class="nav-link {% if page == 'settings' %}is-active{% endif %}" href="{{ url_for('pages.settings') }}">
+          {{ icons.icon('settings') }}
+          <span>Settings</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-note">
+        <div class="sidebar-note-title">
+          <span class="status-dot is-live"></span>
+          <span>Local only</span>
+        </div>
+        <p>Your profile, credentials, and results stay on this machine.</p>
+      </div>
+
+      <div class="sidebar-footer">
+        <span class="sidebar-version">Quaero <span>local</span></span>
+        <button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="Toggle color theme" title="Toggle color theme">
+          {{ icons.icon('sun', 17, 'icon-sun') }}
+          {{ icons.icon('moon', 17, 'icon-moon') }}
+        </button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-title">
+          <span class="eyebrow">{% block eyebrow %}Workspace{% endblock %}</span>
+          <h1 class="page-title">{% block page_title %}Dashboard{% endblock %}</h1>
+        </div>
+        <div class="topbar-actions">
+          <span class="local-pill">
+            <span class="status-dot is-live"></span>
+            {{ request.host }}
+          </span>
+          <button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="Toggle color theme" title="Toggle color theme">
+            {{ icons.icon('sun', 17, 'icon-sun') }}
+            {{ icons.icon('moon', 17, 'icon-moon') }}
+          </button>
+        </div>
+      </header>
+
+      <main class="page" id="main">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <dialog id="confirm-dialog" class="modal">
+    <form method="dialog" class="modal-card">
+      <div class="modal-icon">{{ icons.icon('alert-triangle', 22) }}</div>
+      <h2 data-confirm-title>Confirm action</h2>
+      <p data-confirm-message></p>
+      <div class="modal-actions">
+        <button value="cancel" class="btn btn-secondary">Cancel</button>
+        <button value="confirm" class="btn btn-primary" data-confirm-ok>Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

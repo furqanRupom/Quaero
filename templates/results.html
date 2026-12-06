@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Results · Quaero{% endblock %}
+{% block eyebrow %}Matched opportunities{% endblock %}
+{% block page_title %}Results{% endblock %}
+
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <h2 class="intro-title">Your matched roles</h2>
+      <p class="intro-copy">
+        Every listing below passed your remote, experience, freshness, and scoring
+        rules. Filter and sort the results, open the original posting, or export the
+        whole set as a DOCX.
+      </p>
+    </div>
+    <div class="intro-actions">
+      <button id="results-start" class="btn btn-secondary" type="button">
+        {{ icons.icon('refresh', 16) }} Start new search
+      </button>
+      <button id="results-export" class="btn btn-primary" type="button" disabled>
+        {{ icons.icon('download', 16) }} Export DOCX
+      </button>
+      <button id="results-clear" class="btn btn-ghost-danger" type="button" disabled>
+        {{ icons.icon('trash', 16) }} Clear
+      </button>
+    </div>
+  </section>
+
+  <div id="results-banner" class="alert alert-info" hidden>
+    <div class="alert-icon">{{ icons.icon('info', 18) }}</div>
+    <div class="alert-copy"><p id="results-banner-text"></p></div>
+  </div>
+
+  <section class="card filter-card" aria-label="Filter results">
+    <div class="filter-row">
+      <label class="field field-grow" for="filter-search">
+        <span class="field-label">{{ icons.icon('search', 14) }} Search</span>
+        <input id="filter-search" class="input" type="search" placeholder="Title, company, skill, location…" autocomplete="off">
+      </label>
+      <label class="field field-score" for="filter-score">
+        <span class="field-label">{{ icons.icon('gauge', 14) }} Min score <span class="value-pill" id="filter-score-value">0</span></span>
+        <input id="filter-score" class="range" type="range" min="0" max="100" step="1" value="0">
+      </label>
+      <label class="field" for="filter-source">
+        <span class="field-label">Source</span>
+        <select id="filter-source" class="select">
+          <option value="all">All sources</option>
+        </select>
+      </label>
+      <label class="field" for="filter-type">
+        <span class="field-label">Employment</span>
+        <select id="filter-type" class="select">
+          <option value="all">All types</option>
+        </select>
+      </label>
+      <label class="field" for="filter-sort">
+        <span class="field-label">Sort by</span>
+        <select id="filter-sort" class="select">
+          <option value="score-desc">Best match</option>
+          <option value="score-asc">Lowest match</option>
+          <option value="date-desc">Newest posting</option>
+          <option value="company-asc">Company A–Z</option>
+          <option value="title-asc">Title A–Z</option>
+        </select>
+      </label>
+      <button id="filter-reset" class="btn btn-secondary filter-reset" type="button">
+        {{ icons.icon('refresh', 15) }} Reset
+      </button>
+    </div>
+  </section>
+
+  <div class="results-toolbar">
+    <div>
+      <strong id="results-count">0 matches</strong>
+      <span class="muted-copy" id="results-run-meta">No search yet</span>
+    </div>
+    <span class="muted-copy" id="results-filter-meta"></span>
+  </div>
+
+  <div id="results-loading" class="job-list" aria-hidden="true">
+    <div class="job-card loading-card"></div>
+    <div class="job-card loading-card"></div>
+  </div>
+
+  <div id="job-list" class="job-list" hidden></div>
+
+  <div id="results-empty" class="empty-state card" hidden>
+    <div class="empty-icon">{{ icons.icon('search', 24) }}</div>
+    <h3 id="results-empty-title">No results yet</h3>
+    <p id="results-empty-text">Run a search from the dashboard to start collecting matches.</p>
+    <div class="empty-actions">
+      <a class="btn btn-primary" href="{{ url_for('pages.dashboard') }}">{{ icons.icon('search', 16) }} Go to dashboard</a>
+      <button id="results-empty-reset" class="btn btn-secondary" type="button" hidden>Clear filters</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/results.js') }}"></script>
+{% endblock %}

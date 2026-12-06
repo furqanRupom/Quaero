@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Dashboard · Quaero{% endblock %}
+{% block eyebrow %}Search console{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-stack">
+  <section class="hero card">
+    <div class="hero-copy">
+      <span class="eyebrow hero-eyebrow"><span class="status-dot is-accent"></span> Local-first job search</span>
+      <h2>Find the roles that <span class="text-gradient">actually fit.</span></h2>
+      <p class="hero-description">
+        Quaero scans the job boards that matter, removes noise, and ranks listings
+        against your exact skills and guardrails. Start a search and matches appear
+        here automatically.
+      </p>
+      <div class="hero-actions">
+        <button id="start-search" class="btn btn-primary btn-lg" type="button">
+          {{ icons.icon('search', 18) }}
+          <span>Start search</span>
+        </button>
+        <button id="export-docx" class="btn btn-secondary btn-lg" type="button" disabled>
+          {{ icons.icon('download', 18) }}
+          <span>Export DOCX</span>
+        </button>
+      </div>
+      <div id="profile-summary" class="summary-chips" aria-label="Active search profile"></div>
+    </div>
+
+    <aside class="profile-panel" aria-label="Active search profile">
+      <div class="profile-panel-head">
+        <span class="eyebrow">Active profile</span>
+        <a class="text-link" href="{{ url_for('pages.settings') }}">
+          Edit {{ icons.icon('arrow-right', 14) }}
+        </a>
+      </div>
+      <dl class="profile-list">
+        <div>
+          <dt>Target role</dt>
+          <dd id="summary-role">Loading…</dd>
+        </div>
+        <div>
+          <dt>Experience</dt>
+          <dd id="summary-level">—</dd>
+        </div>
+        <div>
+          <dt>Work mode</dt>
+          <dd id="summary-modes">—</dd>
+        </div>
+        <div>
+          <dt>Sources</dt>
+          <dd id="summary-sources">—</dd>
+        </div>
+      </dl>
+      <div class="profile-skill-block">
+        <span class="eyebrow">Skill targets</span>
+        <div id="summary-skills" class="mini-tags"></div>
+      </div>
+    </aside>
+  </section>
+
+  <div id="search-error" class="alert alert-danger" hidden>
+    <div class="alert-icon">{{ icons.icon('alert-circle', 20) }}</div>
+    <div class="alert-copy">
+      <strong>Search failed</strong>
+      <p id="search-error-text"></p>
+    </div>
+    <button id="search-error-close" class="alert-close" type="button" aria-label="Dismiss error">
+      {{ icons.icon('x', 16) }}
+    </button>
+  </div>
+
+  <section id="search-panel" class="card progress-card" aria-live="polite" hidden>
+    <div class="progress-header">
+      <div class="progress-status">
+        <span class="spinner" id="progress-spinner" aria-hidden="true"></span>
+        <div>
+          <span class="eyebrow">Search in progress</span>
+          <strong id="progress-phase">Preparing search</strong>
+        </div>
+      </div>
+      <span class="progress-percent" id="progress-percent">0%</span>
+    </div>
+    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+      <div id="progress-bar" class="progress-bar" style="width: 0%"></div>
+    </div>
+    <div class="progress-meta">
+      <span id="progress-elapsed">Just started</span>
+      <span id="progress-sources">Contacting sources</span>
+    </div>
+    <div id="source-progress" class="source-progress"></div>
+  </section>
+
+  <section class="stats-grid" aria-label="Search statistics">
+    <article class="stat-card card">
+      <div class="stat-icon">{{ icons.icon('target', 18) }}</div>
+      <span class="stat-label">Matched jobs</span>
+      <strong class="stat-value" id="stat-matched">0</strong>
+      <span class="stat-meta" id="stat-matched-meta">Waiting for a search</span>
+    </article>
+    <article class="stat-card card">
+      <div class="stat-icon">{{ icons.icon('layers', 18) }}</div>
+      <span class="stat-label">Unique listings</span>
+      <strong class="stat-value" id="stat-unique">0</strong>
+      <span class="stat-meta" id="stat-unique-meta">After removing duplicates</span>
+    </article>
+    <article class="stat-card card">
+      <div class="stat-icon">{{ icons.icon('source', 18) }}</div>
+      <span class="stat-label">Listings fetched</span>
+      <strong class="stat-value" id="stat-raw">0</strong>
+      <span class="stat-meta" id="stat-raw-meta">Across all enabled sources</span>
+    </article>
+    <article class="stat-card card">
+      <div class="stat-icon">{{ icons.icon('clock', 18) }}</div>
+      <span class="stat-label">Last run</span>
+      <strong class="stat-value stat-value-sm" id="stat-last">Never</strong>
+      <span class="stat-meta" id="stat-last-meta">Run your first search</span>
+    </article>
+  </section>
+
+  <section class="card insights-card" id="insights-card" hidden>
+    <header class="section-head">
+      <div>
+        <span class="eyebrow">Last search</span>
+        <h2>Source breakdown</h2>
+      </div>
+      <span class="muted-copy" id="insights-summary"></span>
+    </header>
+    <div class="source-summary" id="source-summary"></div>
+    <details class="insight-details">
+      <summary>Why other listings were filtered</summary>
+      <ul class="rejection-list" id="rejection-list"></ul>
+    </details>
+  </section>
+
+  <section class="card results-preview">
+    <header class="section-head">
+      <div>
+        <span class="eyebrow">Latest matches</span>
+        <h2>Top opportunities</h2>
+      </div>
+      <a class="btn btn-secondary" href="{{ url_for('pages.results') }}">
+        View all {{ icons.icon('arrow-right', 16) }}
+      </a>
+    </header>
+
+    <div id="recent-loading" class="loading-list" aria-hidden="true">
+      <div class="loading-row"></div>
+      <div class="loading-row"></div>
+      <div class="loading-row"></div>
+    </div>
+
+    <div id="recent-jobs" class="recent-list" hidden></div>
+
+    <div id="recent-empty" class="empty-state" hidden>
+      <div class="empty-icon">{{ icons.icon('search', 24) }}</div>
+      <h3>No matches yet</h3>
+      <p>Run your first search or adjust your target titles and skills in settings.</p>
+      <div class="empty-actions">
+        <button id="empty-start" class="btn btn-primary" type="button">
+          {{ icons.icon('search', 16) }} Start search
+        </button>
+        <a class="btn btn-secondary" href="{{ url_for('pages.settings') }}">Review settings</a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""
-main.py — the entry point for Quaero.
+"""main.py — command-line entry point for Quaero.
 
-Here's the rough flow of what happens when you run this:
-  1. Load your profile and skill preferences from config.py
+The CLI and the web dashboard share the same configuration and search pipeline:
+
+  1. Load ``config.py`` defaults, overlaid with ``data/user_config.json``
   2. Hit every enabled portal at the same time (concurrent fetches)
   3. Merge all results and remove duplicates
-  4. Hard-filter out anything that's not remote, not junior, or too senior
+  4. Hard-filter out anything that is not remote/hybrid/on-site as configured,
+     too senior, too old, or outside your experience guardrails
   5. Score each surviving listing against your skills (0–100)
   6. Write the top matches into quaero_matched_jobs.docx
 
@@ -17,93 +18,56 @@ import sys
 
 import config
 from doc_writer import write_jobs_to_docx
-from job_sources import ashby_api, greenhouse_api, lever_api, linkedin_api, wellfound_api
 from matcher import deduplicate_jobs, filter_and_score_jobs
+from services import config_service
+from services.job_fetcher import fetch_all_jobs
+
+_CLI_SOURCE_LABELS = {
+    "linkedin": "LinkedIn (Global Remote)",
+    "wellfound": "Wellfound (Remote Tech Startups)",
+    "ashby": "Ashby ATS (Remote High-Growth Tech)",
+    "greenhouse": "Greenhouse ATS (Global Remote Tech)",
+    "lever": "Lever ATS (Global Remote Tech)",
+    "adzuna": "Adzuna",
+}
 
 
-def fetch_all_jobs() -> list:
-    """
-    Queries every portal that's currently enabled in config.py and returns
-    the combined raw list. Errors from individual portals are caught inside
-    each adapter, so one flaky source won't take down the whole run.
-    """
-    all_jobs = []
-
-    # LinkedIn — broad global reach, filtered for 100% remote + entry/junior level
-    if getattr(config, "ENABLE_LINKEDIN", True):
-        limit = getattr(config, "LINKEDIN_LIMIT", 25)
-        print("Fetching from LinkedIn (Global Remote)...")
-        li_jobs = linkedin_api.fetch_jobs(config.PROFILE, limit=limit)
-        print(f"  -> {len(li_jobs)} listing(s) retrieved.")
-        all_jobs.extend(li_jobs)
-
-    # Wellfound — startup-focused, tends to have great remote-first roles
-    if getattr(config, "ENABLE_WELLFOUND", True):
-        limit = getattr(config, "WELLFOUND_LIMIT", 25)
-        print("Fetching from Wellfound (Remote Tech Startups)...")
-        wf_jobs = wellfound_api.fetch_jobs(config.PROFILE, limit=limit)
-        print(f"  -> {len(wf_jobs)} listing(s) retrieved.")
-        all_jobs.extend(wf_jobs)
-
-    # Ashby — used by a lot of modern AI and developer-tooling companies
-    if getattr(config, "ENABLE_ASHBY", True):
-        companies = getattr(config, "ASHBY_COMPANIES", None)
-        limit = getattr(config, "ASHBY_LIMIT", 30)
-        print("Fetching from Ashby ATS (Remote High-Growth Tech)...")
-        ashby_jobs = ashby_api.fetch_jobs(config.PROFILE, companies=companies, limit=limit)
-        print(f"  -> {len(ashby_jobs)} listing(s) retrieved.")
-        all_jobs.extend(ashby_jobs)
-
-    # Greenhouse — covers a wide range of mid-to-large engineering companies
-    if getattr(config, "ENABLE_GREENHOUSE", True):
-        companies = getattr(config, "GREENHOUSE_COMPANIES", None)
-        limit = getattr(config, "GREENHOUSE_LIMIT", 50)
-        print("Fetching from Greenhouse ATS (Global Remote Tech)...")
-        gh_jobs = greenhouse_api.fetch_jobs(config.PROFILE, companies=companies, limit=limit)
-        print(f"  -> {len(gh_jobs)} listing(s) retrieved.")
-        all_jobs.extend(gh_jobs)
-
-    # Lever — good mix of enterprises and scaling startups
-    if getattr(config, "ENABLE_LEVER", True):
-        companies = getattr(config, "LEVER_COMPANIES", None)
-        limit = getattr(config, "LEVER_LIMIT", 30)
-        print("Fetching from Lever ATS (Global Remote Tech)...")
-        lever_jobs = lever_api.fetch_jobs(config.PROFILE, companies=companies, limit=limit)
-        print(f"  -> {len(lever_jobs)} listing(s) retrieved.")
-        all_jobs.extend(lever_jobs)
-
-    # Adzuna — optional paid aggregator, disabled by default
-    if (
-        getattr(config, "ENABLE_ADZUNA", False)
-        and getattr(config, "ADZUNA_APP_ID", "")
-        and getattr(config, "ADZUNA_APP_KEY", "")
-    ):
-        from job_sources import adzuna_api
-        print("Fetching from Adzuna...")
-        adzuna_jobs = adzuna_api.fetch_jobs(
-            config.PROFILE,
-            app_id=config.ADZUNA_APP_ID,
-            app_key=config.ADZUNA_APP_KEY,
-            country_code=config.ADZUNA_COUNTRY_CODE,
-            limit=config.RESULTS_PER_SOURCE,
-        )
-        print(f"  -> {len(adzuna_jobs)} listing(s) retrieved.")
-        all_jobs.extend(adzuna_jobs)
-
-    return all_jobs
+def _print_source_event(event: str, key: str, data: dict) -> None:
+    label = _CLI_SOURCE_LABELS.get(key, data.get("label") or key.title())
+    if event == "source_start":
+        print(f"Fetching from {label}...")
+    elif event == "source_done":
+        print(f"  -> {int(data.get('count', 0))} listing(s) retrieved.")
+    elif event == "source_skipped":
+        print(f"  -- skipped: {data.get('reason', 'not configured')}")
 
 
 def main():
+    runtime = config_service.get_runtime_config()
+    profile = runtime["profile"]
+    guardrails = runtime["guardrails"]
+    scoring = runtime["scoring"]
+
+    modes = ", ".join(mode.title() for mode in profile["work_preferences"])
+    locations = ", ".join(profile["locations"])
     print(
-        f"=== Quaero — Searching for '{config.PROFILE['role_title']}' "
-        f"({config.PROFILE['proficiency_level']}, 100% Remote, Worldwide) ===\n"
+        f"=== Quaero — Searching for '{profile['role_title']}' "
+        f"({profile['proficiency_level']}, {modes}, {locations}) ===\n"
     )
 
-    raw_jobs = fetch_all_jobs()
+    raw_jobs, _source_report, warnings = fetch_all_jobs(
+        profile,
+        runtime["sources"],
+        company_lists=runtime["company_lists"],
+        on_event=_print_source_event,
+    )
+    for warning in warnings:
+        print(f"  ! {warning}")
+
     if not raw_jobs:
         print(
-            "\nNo listings retrieved from any source. Check network connectivity "
-            "and try again."
+            "\nNo listings retrieved from any source. Check network connectivity, "
+            "your selected sources, and try again."
         )
         sys.exit(0)
 
@@ -111,23 +75,23 @@ def main():
     unique_jobs = deduplicate_jobs(raw_jobs)
     print(f"Unique listings after dedup:     {len(unique_jobs)}")
 
-    # rejection_log collects counts per filter reason so we can explain the drop-off
-    # near_misses captures jobs that passed filters but scored just below threshold
+    # rejection_log collects counts per filter reason so we can explain the drop-off.
+    # near_misses captures jobs that passed filters but scored just below threshold.
     rejection_log = {}
     near_misses = []
     matched_jobs = filter_and_score_jobs(
         unique_jobs,
-        config.PROFILE,
-        max_years_by_level=config.MAX_YEARS_EXPERIENCE_BY_LEVEL,
-        senior_exclusion_phrases=config.SENIOR_EXCLUSION_PHRASES,
-        score_weights=config.SCORE_WEIGHTS,
-        min_score=config.MIN_MATCH_SCORE,
+        profile,
+        max_years_by_level=guardrails["max_years_by_level"],
+        senior_exclusion_phrases=guardrails["senior_exclusion_phrases"],
+        score_weights=scoring["weights"],
+        min_score=scoring["min_match_score"],
         rejection_log=rejection_log,
         near_miss_collector=near_misses,
-        skill_match_target=getattr(config, "SKILL_MATCH_TARGET", 0),
-        max_posting_age_days=getattr(config, "MAX_POSTING_AGE_DAYS", 30),
-        min_skills_pct=getattr(config, "MIN_SKILLS_MATCH_PCT", 0),
-        min_title_pct=getattr(config, "MIN_TITLE_MATCH_PCT", 0),
+        skill_match_target=scoring["skill_match_target"],
+        max_posting_age_days=guardrails["max_posting_age_days"],
+        min_skills_pct=scoring["min_skills_pct"],
+        min_title_pct=scoring["min_title_pct"],
     )
     print(f"Matches passing filters/score:   {len(matched_jobs)}\n")
 
@@ -143,11 +107,11 @@ def main():
         for reason, count in sorted(rejection_log.items(), key=lambda x: -x[1]):
             print(f"  {count:>3}  {reason}")
 
-    # Near-misses are useful for calibrating your MIN_MATCH_SCORE or target_skills
+    # Near-misses are useful for calibrating MIN_MATCH_SCORE or target_skills
     if near_misses:
         near_misses.sort(key=lambda j: j["match_score"], reverse=True)
         print(
-            f"\nClosest near-misses (passed filters, scored below {config.MIN_MATCH_SCORE}):"
+            f"\nClosest near-misses (passed filters, scored below {scoring['min_match_score']}):"
         )
         for job in near_misses[:5]:
             b = job["score_breakdown"]

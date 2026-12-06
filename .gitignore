@@ -22,6 +22,12 @@ venv.bak/
 matched_jobs.docx
 quaero_matched_jobs.docx
 
+# Local data: configuration, search state, results, and exports
+data/user_config.json
+data/search_state.json
+data/search_results.json
+data/exports/
+
 # Logs
 *.log
 run.log

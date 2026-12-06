@@ -155,6 +155,14 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
     location = profile.get("location", "Worldwide")
     remote_only = "remote" in profile.get("work_preferences", ["remote"])
 
+    # The web configuration supports a list of preferred locations. LinkedIn is
+    # queried once per location (capped to keep a single search from running for
+    # too long); the other adapters are global or use their own location data.
+    locations = profile.get("locations") or [location]
+    locations = [str(item).strip() for item in locations if str(item).strip()][:5]
+    if not locations:
+        locations = ["Worldwide"]
+
     # Run targeted queries with remote keywords
     top_skills = " ".join(target_skills[:3]) if target_skills else "React Node"
     search_queries = [
@@ -166,58 +174,67 @@ def fetch_jobs(profile: dict, limit: int = 30) -> list:
 
     seen_ids = set()
     parsed_cards = []
+    stop_early = False
 
-    for query in search_queries:
-        for page_start in (0, 10, 20):
-            cards = _search_query(query, location, remote_only=remote_only, start=page_start)
-            if not cards:
+    for search_location in locations:
+        if stop_early:
+            break
+        for query in search_queries:
+            if stop_early:
                 break
-            for card in cards:
-                # Extract the relevant fields from each card's HTML
-                title_m = re.search(r'<h3[^>]*class="[^"]*base-search-card__title[^"]*"[^>]*>\s*([^<]+?)\s*</h3>', card)
-                comp_m = re.search(r'<h4[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>.*?<a[^>]*>\s*([^<]+?)\s*</a>', card, re.DOTALL)
-                if not comp_m:
-                    comp_m = re.search(r'<h4[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>\s*([^<]+?)\s*</h4>', card)
-                loc_m = re.search(r'<span[^>]*class="[^"]*job-search-card__location[^"]*"[^>]*>\s*([^<]+?)\s*</span>', card)
-                link_m = re.search(r'<a[^>]*class="[^"]*base-card__full-link[^"]*"[^>]*href="([^"]+)"', card)
-                time_m = re.search(r'<time[^>]*datetime="([^"]+)"', card)
-
-                if not (title_m and link_m):
-                    continue
-
-                raw_url = link_m.group(1).split("?")[0]
-                # Job IDs on LinkedIn are 8+ digit numbers embedded in the URL
-                job_id_match = re.search(r"(\d{8,})", raw_url)
-                job_id = job_id_match.group(1) if job_id_match else raw_url
-                if job_id in seen_ids:
-                    continue
-                seen_ids.add(job_id)
-
-                title = html.unescape(title_m.group(1).strip())
-
-                # Drop senior titles early, before even fetching the description
-                title_tokens = set(re.sub(r"[^\w\s]", " ", title.lower()).split())
-                if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
-                    continue
-
-                company = html.unescape(comp_m.group(1).strip()) if comp_m else "Unknown Company"
-                job_loc = html.unescape(loc_m.group(1).strip()) if loc_m else "Remote / Worldwide"
-                posted_date = time_m.group(1) if time_m else ""
-
-                parsed_cards.append({
-                    "title": title,
-                    "company": company,
-                    "location": job_loc,
-                    "url": raw_url,
-                    "job_id": job_id,
-                    "posted_date": posted_date,
-                })
-                # Gather slightly more candidate cards since non-remote ones will be filtered after description inspection
-                if len(parsed_cards) >= limit * 2:
+            for page_start in (0, 10, 20):
+                cards = _search_query(query, search_location, remote_only=remote_only, start=page_start)
+                if not cards:
                     break
-            if len(parsed_cards) >= limit * 2:
+                for card in cards:
+                    # Extract the relevant fields from each card's HTML
+                    title_m = re.search(r'<h3[^>]*class="[^"]*base-search-card__title[^"]*"[^>]*>\s*([^<]+?)\s*</h3>', card)
+                    comp_m = re.search(r'<h4[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>.*?<a[^>]*>\s*([^<]+?)\s*</a>', card, re.DOTALL)
+                    if not comp_m:
+                        comp_m = re.search(r'<h4[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>\s*([^<]+?)\s*</h4>', card)
+                    loc_m = re.search(r'<span[^>]*class="[^"]*job-search-card__location[^"]*"[^>]*>\s*([^<]+?)\s*</span>', card)
+                    link_m = re.search(r'<a[^>]*class="[^"]*base-card__full-link[^"]*"[^>]*href="([^"]+)"', card)
+                    time_m = re.search(r'<time[^>]*datetime="([^"]+)"', card)
+
+                    if not (title_m and link_m):
+                        continue
+
+                    raw_url = link_m.group(1).split("?")[0]
+                    # Job IDs on LinkedIn are 8+ digit numbers embedded in the URL
+                    job_id_match = re.search(r"(\d{8,})", raw_url)
+                    job_id = job_id_match.group(1) if job_id_match else raw_url
+                    if job_id in seen_ids:
+                        continue
+                    seen_ids.add(job_id)
+
+                    title = html.unescape(title_m.group(1).strip())
+
+                    # Drop senior titles early, before even fetching the description
+                    title_tokens = set(re.sub(r"[^\w\s]", " ", title.lower()).split())
+                    if _SENIOR_TITLE_TOKENS.intersection(title_tokens):
+                        continue
+
+                    company = html.unescape(comp_m.group(1).strip()) if comp_m else "Unknown Company"
+                    job_loc = html.unescape(loc_m.group(1).strip()) if loc_m else "Remote / Worldwide"
+                    posted_date = time_m.group(1) if time_m else ""
+
+                    parsed_cards.append({
+                        "title": title,
+                        "company": company,
+                        "location": job_loc,
+                        "url": raw_url,
+                        "job_id": job_id,
+                        "posted_date": posted_date,
+                    })
+                    # Gather slightly more candidate cards since non-remote ones will be filtered after description inspection
+                    if len(parsed_cards) >= limit * 2:
+                        stop_early = True
+                        break
+                if stop_early:
+                    break
+            if stop_early:
                 break
-        if len(parsed_cards) >= limit * 2:
+        if stop_early:
             break
 
     if not parsed_cards:

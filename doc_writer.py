@@ -86,12 +86,15 @@ def _add_job_entry(doc: Document, job: dict, rank: int):
     doc.add_paragraph("-" * 40)
 
 
-def write_jobs_to_docx(jobs: list, output_path: str) -> str:
+def write_jobs_to_docx(jobs: list, output_path: str, append: bool = True) -> str:
     """
-    Writes (or appends) matched jobs to a .docx file.
-    Returns the absolute path of the file written, for confirmation/logging.
+    Writes matched jobs to a .docx file.
+
+    When ``append`` is True (the CLI default) a new dated section is added to an
+    existing document. The web export passes ``append=False`` to create a clean
+    snapshot of the current results. Returns the absolute path of the file.
     """
-    if os.path.exists(output_path):
+    if append and os.path.exists(output_path):
         doc = Document(output_path)
     else:
         doc = _build_new_document()

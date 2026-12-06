@@ -1,0 +1,368 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Settings · Quaero{% endblock %}
+{% block eyebrow %}Configuration{% endblock %}
+{% block page_title %}Settings{% endblock %}
+
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <h2 class="intro-title">Tune your search</h2>
+      <p class="intro-copy">
+        Everything the CLI and dashboard use lives here. Changes are stored locally
+        in <code>data/user_config.json</code> and are never sent to a third party.
+      </p>
+    </div>
+    <div class="intro-actions">
+      <a class="btn btn-secondary" href="{{ url_for('pages.dashboard') }}">
+        {{ icons.icon('arrow-left', 16) }} Back to dashboard
+      </a>
+    </div>
+  </section>
+
+  <div id="settings-loading" class="card settings-loading">
+    <span class="spinner spinner-accent" aria-hidden="true"></span>
+    <span>Loading your configuration…</span>
+  </div>
+
+  <div id="settings-load-error" class="alert alert-danger" hidden>
+    <div class="alert-icon">{{ icons.icon('alert-circle', 20) }}</div>
+    <div class="alert-copy">
+      <strong>Could not load settings</strong>
+      <p id="settings-load-error-text">Try refreshing the page.</p>
+    </div>
+    <button id="settings-retry" class="btn btn-secondary btn-sm" type="button">Retry</button>
+  </div>
+
+  <form id="settings-form" class="settings-form" novalidate hidden>
+    <div id="settings-errors" class="alert alert-danger form-errors" hidden>
+      <div class="alert-icon">{{ icons.icon('alert-circle', 20) }}</div>
+      <div class="alert-copy">
+        <strong>Please fix the following</strong>
+        <ul id="settings-error-list"></ul>
+      </div>
+    </div>
+
+    <section class="card settings-section">
+      <header class="settings-section-head">
+        <div class="section-icon">{{ icons.icon('user', 19) }}</div>
+        <div>
+          <h2>Profile &amp; targets</h2>
+          <p>Tell Quaero who you are and which roles should reach your shortlist.</p>
+        </div>
+      </header>
+
+      <div class="field-grid field-grid-2">
+        <label class="field" for="role-title">
+          <span class="field-label">Primary role title</span>
+          <input id="role-title" class="input" type="text" maxlength="120" placeholder="Frontend Developer" required>
+          <span class="field-hint">Used as the search keyword for the job boards.</span>
+        </label>
+
+        <fieldset class="field">
+          <legend class="field-label">Experience level</legend>
+          <div class="segmented" id="experience-level">
+            <label><input type="radio" name="proficiency-level" value="Intern"><span>Intern</span></label>
+            <label><input type="radio" name="proficiency-level" value="Entry-Level"><span>Entry</span></label>
+            <label><input type="radio" name="proficiency-level" value="Junior"><span>Junior</span></label>
+            <label><input type="radio" name="proficiency-level" value="Mid-Level"><span>Mid</span></label>
+          </div>
+          <span class="field-hint">Enforces the experience ceilings configured below.</span>
+        </fieldset>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Target job titles</span>
+        <div class="tag-input" id="tag-titles" data-tag-input>
+          <div class="tag-input-items" data-tag-items></div>
+          <input class="tag-input-field" type="text" data-tag-field placeholder="Type a title and press Enter" autocomplete="off">
+        </div>
+        <span class="field-hint">Add every variant companies use. Title relevance is scored against this list.</span>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Technical skills</span>
+        <div class="tag-input" id="tag-skills" data-tag-input>
+          <div class="tag-input-items" data-tag-items></div>
+          <input class="tag-input-field" type="text" data-tag-field placeholder="Type a skill and press Enter" autocomplete="off">
+        </div>
+        <span class="field-hint">Skills found in a listing raise its score. Matching is case-insensitive.</span>
+      </div>
+
+      <div class="field">
+        <span class="field-label">Preferred locations</span>
+        <div class="tag-input" id="tag-locations" data-tag-input>
+          <div class="tag-input-items" data-tag-items></div>
+          <input class="tag-input-field" type="text" data-tag-field placeholder="Worldwide, Europe, New York…" autocomplete="off">
+        </div>
+        <span class="field-hint">LinkedIn searches up to five locations; Adzuna uses the first. Use “Worldwide” for a global search.</span>
+      </div>
+    </section>
+
+    <section class="card settings-section">
+      <header class="settings-section-head">
+        <div class="section-icon">{{ icons.icon('briefcase', 19) }}</div>
+        <div>
+          <h2>Work preferences</h2>
+          <p>Choose the arrangements you are open to. Listings outside these selections are dropped.</p>
+        </div>
+      </header>
+
+      <div class="field-grid field-grid-2">
+        <fieldset class="field">
+          <legend class="field-label">Work mode</legend>
+          <div class="choice-grid" id="work-modes">
+            <label class="choice"><input type="checkbox" name="work-mode" value="remote"><span>{{ icons.icon('source', 15) }} Remote</span></label>
+            <label class="choice"><input type="checkbox" name="work-mode" value="hybrid"><span>{{ icons.icon('layers', 15) }} Hybrid</span></label>
+            <label class="choice"><input type="checkbox" name="work-mode" value="on-site"><span>{{ icons.icon('map-pin', 15) }} On-site</span></label>
+          </div>
+          <span class="field-hint">Select every mode you would accept.</span>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">Employment type</legend>
+          <div class="choice-grid" id="job-types">
+            <label class="choice"><input type="checkbox" name="job-type" value="internship"><span>Internship</span></label>
+            <label class="choice"><input type="checkbox" name="job-type" value="full-time"><span>Full-time</span></label>
+            <label class="choice"><input type="checkbox" name="job-type" value="part-time"><span>Part-time</span></label>
+            <label class="choice"><input type="checkbox" name="job-type" value="contract"><span>Contract</span></label>
+          </div>
+          <span class="field-hint">Unknown arrangements default to full-time in the source adapters.</span>
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="card settings-section">
+      <header class="settings-section-head">
+        <div class="section-icon">{{ icons.icon('source', 19) }}</div>
+        <div>
+          <h2>Job sources</h2>
+          <p>Enable only the boards you want to query and cap how many listings each one contributes.</p>
+        </div>
+      </header>
+
+      <div class="source-list">
+        <div class="source-row" data-source="linkedin">
+          <div class="source-identity">
+            <span class="source-avatar">in</span>
+            <div><strong>LinkedIn</strong><p>Public guest search across global job listings.</p></div>
+          </div>
+          <label class="source-limit"><span>Limit</span><input class="input input-sm" type="number" min="1" max="500" data-source-limit></label>
+          <label class="switch"><input type="checkbox" data-source-enabled aria-label="Enable LinkedIn"><span></span></label>
+        </div>
+
+        <div class="source-row" data-source="wellfound">
+          <div class="source-identity">
+            <span class="source-avatar">wf</span>
+            <div><strong>Wellfound</strong><p>Remote-first roles at startups and scale-ups.</p></div>
+          </div>
+          <label class="source-limit"><span>Limit</span><input class="input input-sm" type="number" min="1" max="500" data-source-limit></label>
+          <label class="switch"><input type="checkbox" data-source-enabled aria-label="Enable Wellfound"><span></span></label>
+        </div>
+
+        <div class="source-row" data-source="greenhouse">
+          <div class="source-identity">
+            <span class="source-avatar">gh</span>
+            <div><strong>Greenhouse</strong><p>Public ATS boards from product and engineering companies.</p></div>
+          </div>
+          <label class="source-limit"><span>Limit</span><input class="input input-sm" type="number" min="1" max="500" data-source-limit></label>
+          <label class="switch"><input type="checkbox" data-source-enabled aria-label="Enable Greenhouse"><span></span></label>
+        </div>
+
+        <div class="source-row" data-source="lever">
+          <div class="source-identity">
+            <span class="source-avatar">lv</span>
+            <div><strong>Lever</strong><p>Public ATS boards from enterprises and growing startups.</p></div>
+          </div>
+          <label class="source-limit"><span>Limit</span><input class="input input-sm" type="number" min="1" max="500" data-source-limit></label>
+          <label class="switch"><input type="checkbox" data-source-enabled aria-label="Enable Lever"><span></span></label>
+        </div>
+
+        <div class="source-row" data-source="ashby">
+          <div class="source-identity">
+            <span class="source-avatar">as</span>
+            <div><strong>Ashby</strong><p>Public ATS boards, especially modern AI and dev-tool companies.</p></div>
+          </div>
+          <label class="source-limit"><span>Limit</span><input class="input input-sm" type="number" min="1" max="500" data-source-limit></label>
+          <label class="switch"><input type="checkbox" data-source-enabled aria-label="Enable Ashby"><span></span></label>
+        </div>
+
+        <div class="source-row" data-source="adzuna">
+          <div class="source-identity">
+            <span class="source-avatar">az</span>
+            <div><strong>Adzuna <span class="optional-badge">Optional</span></strong><p>Aggregator that requires free API credentials.</p></div>
+          </div>
+          <label class="source-limit"><span>Limit</span><input class="input input-sm" type="number" min="1" max="500" data-source-limit></label>
+          <label class="switch"><input type="checkbox" data-source-enabled aria-label="Enable Adzuna"><span></span></label>
+        </div>
+      </div>
+
+      <div class="adzuna-panel" id="adzuna-panel">
+        <div class="adzuna-panel-head">
+          <div>
+            <span class="field-label">{{ icons.icon('key', 14) }} Adzuna credentials</span>
+            <p class="field-hint">Stored only in the local config file. They are never returned to the browser.</p>
+          </div>
+          <span class="credential-status" id="adzuna-credential-status">Not configured</span>
+        </div>
+        <div class="field-grid field-grid-3">
+          <label class="field" for="adzuna-country">
+            <span class="field-label">Country code</span>
+            <input id="adzuna-country" class="input" type="text" maxlength="2" placeholder="us" autocomplete="off">
+          </label>
+          <label class="field" for="adzuna-app-id">
+            <span class="field-label">App ID</span>
+            <input id="adzuna-app-id" class="input" type="text" placeholder="Leave blank to keep saved value" autocomplete="off">
+          </label>
+          <label class="field" for="adzuna-app-key">
+            <span class="field-label">App key</span>
+            <input id="adzuna-app-key" class="input" type="password" placeholder="Leave blank to keep saved value" autocomplete="new-password">
+          </label>
+        </div>
+        <button id="clear-adzuna" class="btn btn-ghost btn-sm" type="button" hidden>Remove saved credentials</button>
+      </div>
+
+      <details class="advanced-details">
+        <summary>Custom ATS company boards <span class="summary-hint">optional</span></summary>
+        <div class="field-grid field-grid-3">
+          <label class="field" for="companies-greenhouse">
+            <span class="field-label">Greenhouse slugs</span>
+            <input id="companies-greenhouse" class="input" type="text" placeholder="gitlab, stripe, figma" autocomplete="off">
+          </label>
+          <label class="field" for="companies-lever">
+            <span class="field-label">Lever slugs</span>
+            <input id="companies-lever" class="input" type="text" placeholder="spotify, postman" autocomplete="off">
+          </label>
+          <label class="field" for="companies-ashby">
+            <span class="field-label">Ashby slugs</span>
+            <input id="companies-ashby" class="input" type="text" placeholder="linear, sentry" autocomplete="off">
+          </label>
+        </div>
+        <p class="field-hint">Comma-separated. Leave blank to use each adapter's built-in company registry.</p>
+      </details>
+    </section>
+
+    <section class="card settings-section">
+      <header class="settings-section-head">
+        <div class="section-icon">{{ icons.icon('shield', 19) }}</div>
+        <div>
+          <h2>Experience guardrails</h2>
+          <p>Listings that ask for more experience than your level allows are removed before scoring.</p>
+        </div>
+      </header>
+
+      <div class="field-grid field-grid-4">
+        <label class="field">
+          <span class="field-label">Intern · max years</span>
+          <input class="input" type="number" min="0" max="30" step="1" data-years-level="Intern">
+        </label>
+        <label class="field">
+          <span class="field-label">Entry-Level · max years</span>
+          <input class="input" type="number" min="0" max="30" step="1" data-years-level="Entry-Level">
+        </label>
+        <label class="field">
+          <span class="field-label">Junior · max years</span>
+          <input class="input" type="number" min="0" max="30" step="1" data-years-level="Junior">
+        </label>
+        <label class="field">
+          <span class="field-label">Mid-Level · max years</span>
+          <input class="input" type="number" min="0" max="30" step="1" data-years-level="Mid-Level">
+        </label>
+      </div>
+
+      <div class="field-grid field-grid-2">
+        <label class="field" for="max-posting-age">
+          <span class="field-label">Maximum posting age (days)</span>
+          <input id="max-posting-age" class="input" type="number" min="0" max="365" step="1">
+          <span class="field-hint">Set to 0 to disable freshness filtering.</span>
+        </label>
+        <div class="field">
+          <span class="field-label">Senior exclusion phrases</span>
+          <div class="tag-input" id="tag-exclusions" data-tag-input>
+            <div class="tag-input-items" data-tag-items></div>
+            <input class="tag-input-field" type="text" data-tag-field placeholder="e.g. 5+ years, senior engineer" autocomplete="off">
+          </div>
+          <span class="field-hint">If any phrase appears in the title or description, the listing is rejected.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card settings-section">
+      <header class="settings-section-head">
+        <div class="section-icon">{{ icons.icon('gauge', 19) }}</div>
+        <div>
+          <h2>Scoring thresholds</h2>
+          <p>Control how strict the matcher is before a listing earns a place in your results.</p>
+        </div>
+      </header>
+
+      <div class="slider-grid">
+        <label class="field" for="min-score">
+          <span class="field-label">Minimum match score <span class="value-pill" id="min-score-value">60</span></span>
+          <input id="min-score" class="range" type="range" min="0" max="100" step="1">
+          <span class="field-hint">The overall 0–100 score needed to appear in results.</span>
+        </label>
+        <label class="field" for="min-skills">
+          <span class="field-label">Minimum skills match <span class="value-pill" id="min-skills-value">60%</span></span>
+          <input id="min-skills" class="range" type="range" min="0" max="100" step="1">
+          <span class="field-hint">Share of the skill component the listing must reach.</span>
+        </label>
+        <label class="field" for="min-title">
+          <span class="field-label">Minimum title relevance <span class="value-pill" id="min-title-value">60%</span></span>
+          <input id="min-title" class="range" type="range" min="0" max="100" step="1">
+          <span class="field-hint">How closely the listing title must match your target titles.</span>
+        </label>
+      </div>
+
+      <div class="field-grid field-grid-2">
+        <label class="field" for="skill-target">
+          <span class="field-label">Skills needed for full credit</span>
+          <input id="skill-target" class="input" type="number" min="1" max="30" step="1">
+          <span class="field-hint">How many listed skills count as a perfect skills score.</span>
+        </label>
+      </div>
+
+      <details class="advanced-details">
+        <summary>Advanced score weights <span class="summary-hint">must add up to 1.0</span></summary>
+        <div class="field-grid field-grid-4">
+          <label class="field" for="weight-skills">
+            <span class="field-label">Skills</span>
+            <input id="weight-skills" class="input" type="number" min="0" max="1" step="0.05">
+          </label>
+          <label class="field" for="weight-title">
+            <span class="field-label">Title relevance</span>
+            <input id="weight-title" class="input" type="number" min="0" max="1" step="0.05">
+          </label>
+          <label class="field" for="weight-type">
+            <span class="field-label">Job type</span>
+            <input id="weight-type" class="input" type="number" min="0" max="1" step="0.05">
+          </label>
+          <div class="field">
+            <span class="field-label">Current total</span>
+            <div class="weight-sum" id="weight-sum">1.00</div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <div class="settings-actions">
+      <div class="save-state">
+        <span class="status-dot" id="save-dot"></span>
+        <span id="save-state-text">All changes saved</span>
+      </div>
+      <div class="save-buttons">
+        <button id="reset-settings" class="btn btn-ghost" type="button">Restore defaults</button>
+        <button id="save-settings" class="btn btn-primary" type="submit">
+          {{ icons.icon('save', 16) }} Save changes
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+{% endblock %}

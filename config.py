@@ -44,6 +44,8 @@ TARGET_JOB_TITLES = [
     "Software Engineering Intern",
     "Full Stack Intern",
     "Web Development Intern",
+    "Frontend Developer Intern",
+    "Backend Developer Intern",
     # Tech Stack-Specific Titles
     "TypeScript Developer",
     "TypeScript Engineer",
@@ -54,6 +56,8 @@ TARGET_JOB_TITLES = [
     "Full Stack TypeScript Engineer",
     "Frontend Engineer",
     "Backend Engineer",
+    "Frontend Developer",
+    "Backend Developer",
 ]
 
 # ---------------------------------------------------------------------------
@@ -61,19 +65,15 @@ TARGET_JOB_TITLES = [
 # ---------------------------------------------------------------------------
 PROFILE = {
     # This drives the search keyword and title scoring
-    "role_title": "Full-Stack Developer",
+    "role_title": "Frontend Developer",
     "target_titles": TARGET_JOB_TITLES,
-
     # "Junior" enforces a hard ceiling of 2 years of experience in job descriptions
     # Options: "Intern" (0 yr), "Entry-Level" (0-1 yr), "Junior" (0-2 yrs)
     "proficiency_level": "Junior",
-
     # Only 100% remote — hybrid and on-site listings are skipped
     "work_preferences": ["remote"],
-
     # Job arrangements you're open to
     "target_job_types": ["internship", "full-time", "part-time", "contract"],
-
     # Your tech stack — each skill here is looked for in every job description
     # and contributes to the match score (65% weight total)
     "target_skills": [
@@ -88,8 +88,10 @@ PROFILE = {
         "postgresql",
         "rest api",
         "git",
+        "python",
+        "fastapi",
+        "angular",
     ],
-
     # Worldwide means no location filter is applied — truly global search
     "location": "Worldwide",
 }
@@ -98,12 +100,12 @@ PROFILE = {
 # WHICH PORTALS TO QUERY
 # ---------------------------------------------------------------------------
 # Flip any of these to False to skip that source entirely
-ENABLE_LINKEDIN = True       # Global guest search (no login needed)
-ENABLE_WELLFOUND = True      # Remote-first tech startups
-ENABLE_GREENHOUSE = True     # Greenhouse ATS (GitLab, Stripe, Figma, Coinbase, etc.)
-ENABLE_LEVER = True          # Lever ATS (Spotify, Postman, Atlassian, etc.)
-ENABLE_ASHBY = True          # Ashby ATS (Linear, Sentry, OpenAI, PostHog, etc.)
-ENABLE_ADZUNA = False        # Optional — needs API credentials below
+ENABLE_LINKEDIN = True  # Global guest search (no login needed)
+ENABLE_WELLFOUND = True  # Remote-first tech startups
+ENABLE_GREENHOUSE = True  # Greenhouse ATS (GitLab, Stripe, Figma, Coinbase, etc.)
+ENABLE_LEVER = True  # Lever ATS (Spotify, Postman, Atlassian, etc.)
+ENABLE_ASHBY = True  # Ashby ATS (Linear, Sentry, OpenAI, PostHog, etc.)
+ENABLE_ADZUNA = False  # Optional — needs API credentials below
 
 # How many listings to pull per source per run
 LINKEDIN_LIMIT = 25
@@ -126,7 +128,7 @@ ASHBY_COMPANIES = None
 MAX_YEARS_EXPERIENCE_BY_LEVEL = {
     "Intern": 0,
     "Entry-Level": 1,
-    "Junior": 2,      # e.g. "3+ years required" → automatically excluded
+    "Junior": 2,  # e.g. "3+ years required" → automatically excluded
     "Mid-Level": 4,
 }
 
@@ -174,8 +176,8 @@ SKILL_MATCH_TARGET = 4
 
 # Weight distribution across the three scoring components (must total 1.0)
 SCORE_WEIGHTS = {
-    "skills": 0.50,          # Skills overlap
-    "title_relevance": 0.35, # Title match relevance
+    "skills": 0.50,  # Skills overlap
+    "title_relevance": 0.35,  # Title match relevance
     "job_type_match": 0.15,  # Job type arrangement match
 }
 

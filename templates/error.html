@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}{{ code }} · Quaero{% endblock %}
+{% block eyebrow %}Error {{ code }}{% endblock %}
+{% block page_title %}{% if code == 404 %}Not found{% else %}Something went wrong{% endif %}{% endblock %}
+
+{% block content %}
+<div class="page-stack">
+  <section class="card empty-state error-page">
+    <div class="empty-icon">{{ icons.icon('alert-circle', 26) }}</div>
+    <h3>{{ message }}</h3>
+    <p>The local Quaero server is still running. Head back to the dashboard to continue.</p>
+    <div class="empty-actions">
+      <a class="btn btn-primary" href="{{ url_for('pages.dashboard') }}">Back to dashboard</a>
+    </div>
+  </section>
+</div>
+{% endblock %}
