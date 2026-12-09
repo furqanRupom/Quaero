@@ -115,9 +115,14 @@ def main():
         )
         for job in near_misses[:5]:
             b = job["score_breakdown"]
+            skills_detail = (
+                "skills n/a"
+                if b.get("skills_available", True) is False
+                else f"skills {b['skills_pct']}%"
+            )
             print(
                 f"  [{job['match_score']:>3}] {job['title']} @ {job['company']} [{job['source']}] "
-                f"— skills {b['skills_pct']}%, title {b['title_pct']}%, job_type {b['job_type_pct']}%"
+                f"— {skills_detail}, title {b['title_pct']}%, job_type {b['job_type_pct']}%"
             )
             print(f"        {job['match_summary']}")
 

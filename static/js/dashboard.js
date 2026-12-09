@@ -189,6 +189,13 @@
     source.className = 'source-badge';
     source.textContent = job.source_group || job.source;
     titleRow.appendChild(source);
+    const level = Q.careerLevel(job.title);
+    if (level.key !== 'unspecified') {
+      const levelBadge = document.createElement('span');
+      levelBadge.className = 'level-badge level-badge--' + level.key;
+      levelBadge.textContent = level.label;
+      titleRow.appendChild(levelBadge);
+    }
     main.appendChild(titleRow);
 
     const company = document.createElement('div');

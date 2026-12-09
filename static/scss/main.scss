@@ -1890,6 +1890,40 @@ code {
   text-transform: uppercase;
 }
 
+.level-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+
+  &.level-badge--internship {
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+  }
+
+  &.level-badge--entry {
+    border-color: color-mix(in srgb, var(--success) 45%, transparent);
+    background: var(--success-soft);
+    color: var(--success);
+  }
+
+  &.level-badge--junior {
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--accent-strong);
+  }
+
+  &.level-badge--senior {
+    color: var(--text-muted);
+  }
+}
+
 .job-footer {
   display: flex;
   align-items: baseline;

@@ -109,6 +109,7 @@
       score: Number((($('filter-score') || {}).value) || 0),
       source: (($('filter-source') || {}).value) || 'all',
       type: (($('filter-type') || {}).value) || 'all',
+      level: (($('filter-level') || {}).value) || 'all',
       sort: (($('filter-sort') || {}).value) || 'score-desc'
     };
   }
@@ -119,6 +120,7 @@
       filters.score > 0 ||
       filters.source !== 'all' ||
       filters.type !== 'all' ||
+      filters.level !== 'all' ||
       filters.sort !== 'score-desc'
     );
   }
@@ -127,6 +129,7 @@
     if ((job.match_score || 0) < filters.score) return false;
     if (filters.source !== 'all' && (job.source_group || job.source) !== filters.source) return false;
     if (filters.type !== 'all' && job.job_type !== filters.type) return false;
+    if (filters.level !== 'all' && Q.careerLevel(job.title).key !== filters.level) return false;
     if (!filters.query) return true;
     const haystack = [
       job.title,
@@ -229,6 +232,13 @@
     source.textContent = job.source_group || job.source;
     source.title = job.source;
     companyRow.appendChild(source);
+    const level = Q.careerLevel(job.title);
+    if (level.key !== 'unspecified') {
+      const levelBadge = document.createElement('span');
+      levelBadge.className = 'level-badge level-badge--' + level.key;
+      levelBadge.textContent = level.label;
+      companyRow.appendChild(levelBadge);
+    }
     if (job.match_score >= 85) {
       const strong = document.createElement('span');
       strong.className = 'match-badge';
@@ -266,10 +276,16 @@
     if (Object.keys(breakdown).length) {
       const scoreDetail = document.createElement('span');
       scoreDetail.className = 'score-breakdown';
+      const skillsText = breakdown.skills_available === false
+        ? 'Skills n/a'
+        : 'Skills ' + (breakdown.skills_pct || 0) + '%';
       scoreDetail.textContent =
-        'Skills ' + (breakdown.skills_pct || 0) + '% · ' +
+        skillsText + ' · ' +
         'Title ' + (breakdown.title_pct || 0) + '% · ' +
         'Type ' + (breakdown.job_type_pct || 0) + '%';
+      if (breakdown.skills_available === false) {
+        scoreDetail.title = 'This source does not publish a description, so the match uses title and employment type only.';
+      }
       footer.appendChild(scoreDetail);
     }
     body.appendChild(footer);
@@ -471,11 +487,13 @@
     const score = $('filter-score');
     const source = $('filter-source');
     const type = $('filter-type');
+    const level = $('filter-level');
     const sort = $('filter-sort');
     if (search) search.value = '';
     if (score) score.value = '0';
     if (source) source.value = 'all';
     if (type) type.value = 'all';
+    if (level) level.value = 'all';
     if (sort) sort.value = 'score-desc';
     const scoreLabel = $('filter-score-value');
     if (scoreLabel) scoreLabel.textContent = '0';
@@ -504,7 +522,7 @@
         renderJobs();
       });
     }
-    ['filter-source', 'filter-type', 'filter-sort'].forEach(function (id) {
+    ['filter-source', 'filter-type', 'filter-level', 'filter-sort'].forEach(function (id) {
       const element = $(id);
       if (element) element.addEventListener('change', renderJobs);
     });

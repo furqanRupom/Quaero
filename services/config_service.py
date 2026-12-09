@@ -38,6 +38,9 @@ SOURCE_KEYS = [
     "workable",
     "weworkremotely",
     "jobicy",
+    "simplify_newgrad",
+    "simplify_internships",
+    "remoteok",
     "adzuna",
 ]
 ATS_SOURCE_KEYS = ["greenhouse", "lever", "ashby"]
@@ -51,6 +54,9 @@ SOURCE_LABELS = {
     "workable": "Workable",
     "weworkremotely": "We Work Remotely",
     "jobicy": "Jobicy",
+    "simplify_newgrad": "Simplify New Grad",
+    "simplify_internships": "Simplify Internships",
+    "remoteok": "RemoteOK",
     "adzuna": "Adzuna",
 }
 
@@ -63,6 +69,9 @@ SOURCE_DESCRIPTIONS = {
     "workable": "Public Workable job search across thousands of employers.",
     "weworkremotely": "Curated remote tech jobs from public RSS feeds.",
     "jobicy": "Curated remote jobs from Jobicy's public API.",
+    "simplify_newgrad": "Curated new-grad roles from Simplify's community GitHub board.",
+    "simplify_internships": "Curated tech internships from Simplify's community GitHub board.",
+    "remoteok": "Curated remote tech jobs from Remote OK's public API.",
     "adzuna": "Optional aggregator. Requires free Adzuna API credentials.",
 }
 
@@ -138,6 +147,22 @@ def _default_config() -> dict:
             "jobicy": {
                 "enabled": bool(getattr(default_config, "ENABLE_JOBICY", True)),
                 "limit": getattr(default_config, "JOBICY_LIMIT", 30),
+            },
+            "simplify_newgrad": {
+                "enabled": bool(
+                    getattr(default_config, "ENABLE_SIMPLIFY_NEWGRAD", True)
+                ),
+                "limit": getattr(default_config, "SIMPLIFY_NEWGRAD_LIMIT", 30),
+            },
+            "simplify_internships": {
+                "enabled": bool(
+                    getattr(default_config, "ENABLE_SIMPLIFY_INTERNSHIPS", True)
+                ),
+                "limit": getattr(default_config, "SIMPLIFY_INTERNSHIPS_LIMIT", 30),
+            },
+            "remoteok": {
+                "enabled": bool(getattr(default_config, "ENABLE_REMOTEOK", True)),
+                "limit": getattr(default_config, "REMOTEOK_LIMIT", 30),
             },
             "adzuna": {
                 "enabled": bool(getattr(default_config, "ENABLE_ADZUNA", False)),

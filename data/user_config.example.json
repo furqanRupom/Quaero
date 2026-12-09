@@ -15,6 +15,9 @@
     "workable": { "enabled": true, "limit": 30 },
     "weworkremotely": { "enabled": true, "limit": 30 },
     "jobicy": { "enabled": true, "limit": 30 },
+    "simplify_newgrad": { "enabled": true, "limit": 30 },
+    "simplify_internships": { "enabled": true, "limit": 30 },
+    "remoteok": { "enabled": true, "limit": 30 },
     "adzuna": {
       "enabled": false,
       "limit": 30,

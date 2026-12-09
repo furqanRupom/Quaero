@@ -10,6 +10,9 @@ Adapters for tech job portals and ATS platforms:
 - Workable public job search (workable_api.py)
 - We Work Remotely RSS (weworkremotely_api.py)
 - Jobicy public remote jobs API (jobicy_api.py)
+- Simplify New Grad Positions (simplify_api.py)
+- Simplify Summer Internships (simplify_api.py)
+- Remote OK public API (remoteok_api.py)
 - Adzuna (adzuna_api.py)
 
 Every adapter returns job listings normalized to this shared schema:
@@ -24,5 +27,6 @@ Every adapter returns job listings normalized to this shared schema:
     "url": str,
     "source": str,          # e.g. "LinkedIn", "Wellfound", "Greenhouse (gitlab)", "Ashby (linear)"
     "posted_date": str,     # ISO date string or ""
+    "description_available": bool,  # optional; False when a source publishes no description
 }
 """

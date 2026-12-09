@@ -8,13 +8,14 @@
 
 Quaero is a local-first job search tool for tech roles. It aggregates listings from
 LinkedIn, Wellfound, Greenhouse, Lever, Ashby, Workable, We Work Remotely,
-Jobicy, and optionally Adzuna, removes the noise, and ranks every remaining
-listing against your skills and experience guardrails. Use it from a clean web
-dashboard or the original command line.
+Jobicy, Simplify's new-grad and internship boards, Remote OK, and optionally
+Adzuna, removes the noise, and ranks every remaining listing against your skills
+and experience guardrails. Use it from a clean web dashboard or the original
+command line.
 
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Portals](https://img.shields.io/badge/Portals-LinkedIn%20%7C%20Wellfound%20%7C%20Greenhouse%20%7C%20Lever%20%7C%20Ashby%20%7C%20Workable%20%7C%20We%20Work%20Remotely%20%7C%20Jobicy-purple.svg)](#supported-sources)
+[![Portals](https://img.shields.io/badge/Portals-LinkedIn%20%7C%20Wellfound%20%7C%20Greenhouse%20%7C%20Lever%20%7C%20Ashby%20%7C%20Workable%20%7C%20WWR%20%7C%20Jobicy%20%7C%20Simplify%20%7C%20RemoteOK-purple.svg)](#supported-sources)
 
 </div>
 
@@ -42,8 +43,9 @@ job boards you choose to query.
 - **Dynamic settings** — edit target titles, skills, experience level, work
   modes, employment types, locations, source toggles, limits, thresholds, and
   guardrails from the browser. Changes persist locally.
-- **Filterable results** — search by text, set a minimum score, filter by source
-  or employment type, and sort by score, date, company, or title.
+- **Filterable results** — search by text, set a minimum score, filter by source,
+  employment type, or inferred career level (internship, entry-level, junior,
+  mid, senior), and sort by score, date, company, or title.
 - **DOCX export** — download the current match set from the dashboard or results
   page. The CLI still appends to its document as before.
 - **Background searches** — network requests run in a daemon thread, so the UI
@@ -64,10 +66,18 @@ job boards you choose to query.
 | **Workable**   | Official public job search API | Thousands of employers, with remote/employment metadata     |
 | **We Work Remotely** | Public RSS feeds         | Curated remote-only tech roles                              |
 | **Jobicy**     | Official public JSON API       | Curated remote jobs with type and seniority metadata        |
+| **Simplify New Grad** | Community GitHub JSON board | Curated new-grad software, AI/ML, and data roles          |
+| **Simplify Internships** | Community GitHub JSON board | Curated tech internships, updated continuously         |
+| **RemoteOK**   | Official public JSON API       | Curated remote tech roles, with full descriptions           |
 | **Adzuna**     | Official REST API (optional)   | Broader aggregator coverage; requires free API credentials   |
 
-The first eight need no API keys. Adzuna is disabled by default and only runs
-after you add an App ID and App key in **Settings**.
+Every source above except Adzuna needs no API keys. Adzuna is disabled by
+default and only runs after you add an App ID and App key in **Settings**.
+
+Simplify's boards do not publish long descriptions, so those listings are
+scored on title and employment type alone rather than being penalised for a
+missing skills section. The JSON feeds are cached under `data/cache/` for 30
+minutes to avoid re-downloading them on every search.
 
 ## Requirements
 
@@ -228,6 +238,8 @@ Quaero/
 │   ├── workable_api.py        ← Workable public job search adapter
 │   ├── weworkremotely_api.py  ← We Work Remotely RSS adapter
 │   ├── jobicy_api.py          ← Jobicy public remote jobs adapter
+│   ├── simplify_api.py        ← Simplify new-grad + internship boards
+│   ├── remoteok_api.py        ← Remote OK public remote jobs adapter
 │   └── adzuna_api.py          ← Optional Adzuna aggregator
 ├── templates/                 ← Jinja2 pages and icons
 ├── static/

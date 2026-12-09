@@ -212,15 +212,26 @@ def _title_match_ratio(job_title: str, target_titles: list) -> float:
     "Backend Engineer" still scores well if "Backend Engineer" is in your list,
     even if your role_title is "Full-Stack Developer".
 
+    Matching is on word boundaries. A plain substring check would score
+    "Research Engineer" as a perfect match for the target "SE I" because the
+    letters "se" and "i" appear inside other words.
+
     Falls back to role_title alone if target_titles isn't set — so older
     config.py files without that field won't break.
     """
+    title = _normalize(job_title)
     best_ratio = 0.0
     for candidate in target_titles:
         candidate_words = _normalize(candidate).split()
         if not candidate_words:
             continue
-        hits = sum(1 for word in candidate_words if word in job_title)
+        hits = sum(
+            1
+            for word in candidate_words
+            if re.search(
+                r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", title
+            )
+        )
         ratio = hits / len(candidate_words)
         best_ratio = max(best_ratio, ratio)
     return best_ratio
@@ -243,19 +254,26 @@ def score_job(
     title = _normalize(job.get("title", ""))
     combined_text = f"{title} {description}"
 
+    # Some curated feeds (Simplify, for example) publish a title, company,
+    # location and term but no long description. Scoring those against a
+    # skill list would give them a permanent zero, so the skills component is
+    # dropped and the remaining weights are renormalised instead.
+    description_available = job.get("description_available", True) is not False
+
     # Skill matching is word-by-word rather than exact-phrase. A skill like
     # "rest api" is counted as matched if both "rest" and "api" appear in the
     # description, even if they're not adjacent. This is more forgiving and
     # avoids missing listings that phrase things slightly differently.
     skills = config["target_skills"]
     matched_skills = []
-    for skill in skills:
-        skill_words = _normalize(skill).split()
-        if skill_words and all(word in combined_text for word in skill_words):
-            matched_skills.append(skill)
+    if description_available:
+        for skill in skills:
+            skill_words = _normalize(skill).split()
+            if skill_words and all(word in combined_text for word in skill_words):
+                matched_skills.append(skill)
 
     target = skill_match_target or min(4, len(skills)) or 1
-    skill_ratio = min(len(matched_skills) / target, 1.0)
+    skill_ratio = min(len(matched_skills) / target, 1.0) if description_available else 0.0
 
     # Title relevance — checks against every variant in target_titles
     target_titles = config.get("target_titles") or [config["role_title"]]
@@ -265,14 +283,32 @@ def score_job(
     # type is in the target list, so this is basically always full credit
     job_type_score = 1.0 if job.get("job_type") in config["target_job_types"] else 0.0
 
-    final_score = round(
-        100
-        * (
-            weights["skills"] * skill_ratio
-            + weights["title_relevance"] * title_ratio
-            + weights["job_type_match"] * job_type_score
+    if description_available:
+        final_score = round(
+            100
+            * (
+                weights["skills"] * skill_ratio
+                + weights["title_relevance"] * title_ratio
+                + weights["job_type_match"] * job_type_score
+            )
         )
-    )
+    else:
+        # Score only the signals the source actually provides. Renormalise so a
+        # perfect title still reaches 100 even without a description.
+        available_weight = weights["title_relevance"] + weights["job_type_match"]
+        if available_weight <= 0:
+            available_weight = 1.0
+        final_score = round(
+            100
+            * (
+                weights["title_relevance"] * title_ratio
+                + weights["job_type_match"] * job_type_score
+            )
+            / available_weight
+            # A small confidence penalty reflects the missing skills evidence,
+            # so a title-only match never looks stronger than a fully checked one.
+            * 0.9
+        )
 
     if matched_skills:
         summary = (
@@ -292,6 +328,7 @@ def score_job(
         "skills_pct": round(skill_ratio * 100),
         "title_pct": round(title_ratio * 100),
         "job_type_pct": round(job_type_score * 100),
+        "skills_available": description_available,
     }
     return enriched
 
@@ -344,10 +381,12 @@ def filter_and_score_jobs(
         scored = score_job(job, config, score_weights, skill_match_target)
 
         # Check skills and title threshold requirements (e.g. 60-70% match)
-        skills_pct = scored["score_breakdown"]["skills_pct"]
-        title_pct = scored["score_breakdown"]["title_pct"]
+        breakdown = scored["score_breakdown"]
+        skills_pct = breakdown["skills_pct"]
+        title_pct = breakdown["title_pct"]
+        skills_available = breakdown.get("skills_available", True)
 
-        if min_skills_pct and skills_pct < min_skills_pct:
+        if min_skills_pct and skills_available and skills_pct < min_skills_pct:
             if rejection_log is not None:
                 category = f"skills match too low ({skills_pct}% < {min_skills_pct}%)"
                 rejection_log[category] = rejection_log.get(category, 0) + 1

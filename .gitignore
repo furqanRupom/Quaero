@@ -27,6 +27,7 @@ data/user_config.json
 data/search_state.json
 data/search_results.json
 data/exports/
+data/cache/
 
 # Logs
 *.log

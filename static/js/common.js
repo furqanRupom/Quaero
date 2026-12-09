@@ -223,6 +223,35 @@
     return 'low';
   }
 
+  // Infer a career level from a job title so early-career roles can be
+  // highlighted and filtered without storing another field per listing.
+  function careerLevel(title) {
+    const text = ' ' + String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+    const has = function (word) { return text.indexOf(' ' + word + ' ') !== -1; };
+
+    if (has('intern') || has('internship') || has('coop') ||
+        text.indexOf(' co op ') !== -1 ||
+        has('trainee') || has('apprentice') || has('placement')) {
+      return { key: 'internship', label: 'Internship' };
+    }
+    if (has('junior') || has('jr')) {
+      return { key: 'junior', label: 'Junior' };
+    }
+    if (has('entry') || has('graduate') || has('grad') || has('associate') ||
+        has('university')) {
+      return { key: 'entry', label: 'Entry-level' };
+    }
+    if (has('senior') || has('sr') || has('staff') || has('principal') ||
+        has('lead') || has('head') || has('director') || has('vp') ||
+        has('chief') || has('manager')) {
+      return { key: 'senior', label: 'Senior' };
+    }
+    if (has('mid') || has('intermediate') || has('ii')) {
+      return { key: 'mid', label: 'Mid-level' };
+    }
+    return { key: 'unspecified', label: 'Unspecified' };
+  }
+
   function initials(name) {
     const words = String(name || '').trim().split(/\s+/).filter(Boolean);
     if (!words.length) return '?';
@@ -291,6 +320,7 @@
     formatRelative: formatRelative,
     formatDuration: formatDuration,
     scoreTone: scoreTone,
+    careerLevel: careerLevel,
     initials: initials,
     pluralize: pluralize,
     debounce: debounce,
