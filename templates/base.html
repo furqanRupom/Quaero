@@ -91,14 +91,14 @@
 
   <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <dialog id="confirm-dialog" class="modal">
+  <dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
     <form method="dialog" class="modal-card">
       <div class="modal-icon">{{ icons.icon('alert-triangle', 22) }}</div>
-      <h2 data-confirm-title>Confirm action</h2>
-      <p data-confirm-message></p>
+      <h2 id="confirm-dialog-title" data-confirm-title>Confirm action</h2>
+      <p id="confirm-dialog-message" data-confirm-message></p>
       <div class="modal-actions">
-        <button value="cancel" class="btn btn-secondary">Cancel</button>
-        <button value="confirm" class="btn btn-primary" data-confirm-ok>Confirm</button>
+        <button type="submit" value="cancel" class="btn btn-secondary">Cancel</button>
+        <button type="submit" value="confirm" class="btn btn-primary" data-confirm-ok>Confirm</button>
       </div>
     </form>
   </dialog>

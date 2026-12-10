@@ -112,6 +112,10 @@
     if (!dialog || typeof dialog.showModal !== 'function') {
       return Promise.resolve(window.confirm(settings.message || 'Are you sure?'));
     }
+    // A second click while the dialog is already open must not call
+    // showModal() again: that throws InvalidStateError and leaves the
+    // pending promise from the first open unresolved.
+    if (dialog.open) return Promise.resolve(false);
     const title = dialog.querySelector('[data-confirm-title]');
     const message = dialog.querySelector('[data-confirm-message]');
     const ok = dialog.querySelector('[data-confirm-ok]');
