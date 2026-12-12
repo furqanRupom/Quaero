@@ -1324,6 +1324,78 @@ code {
   }
 }
 
+// Search history -------------------------------------------------------------
+
+.history-card {
+  padding: 18px 20px 20px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 10px;
+  border-radius: var(--radius-sm);
+  transition: background var(--speed) var(--ease);
+
+  & + & {
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+  }
+
+  &:hover {
+    background: var(--surface-2);
+  }
+
+  &.is-active {
+    background: var(--accent-soft);
+    border-radius: var(--radius-sm);
+
+    & + & {
+      border-top-color: transparent;
+    }
+  }
+}
+
+.history-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.history-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.history-current {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.history-empty {
+  margin: 0;
+}
+
 // Dashboard: recent ----------------------------------------------------------
 
 .results-preview {
@@ -2649,6 +2721,16 @@ code {
 
   .recent-job {
     align-items: flex-start;
+  }
+
+  .history-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .history-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 
   .meta-chip span {

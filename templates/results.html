@@ -34,6 +34,20 @@
     <div class="alert-copy"><p id="results-banner-text"></p></div>
   </div>
 
+  <section class="card history-card" aria-label="Saved search history">
+    <header class="section-head">
+      <div>
+        <span class="eyebrow">Saved in SQLite</span>
+        <h2>Search history</h2>
+      </div>
+      <span class="muted-copy" id="history-summary">Loading…</span>
+    </header>
+    <div id="history-list" class="history-list"></div>
+    <p id="history-empty" class="muted-copy history-empty" hidden>
+      No completed searches yet. Saved runs will appear here after your first search.
+    </p>
+  </section>
+
   <section class="card filter-card" aria-label="Filter results">
     <div class="filter-row">
       <label class="field field-grow" for="filter-search">

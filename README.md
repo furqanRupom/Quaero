@@ -84,9 +84,10 @@ minutes to avoid re-downloading them on every search.
 - Python 3.9 or newer
 - Network access to the job sources you enable
 
-No database, Node.js runtime, Docker, or external UI framework is required. The
-compiled CSS is committed to the repository, so the dashboard works out of the
-box.
+Search history uses Python's built-in SQLite module, so there is no database
+server to install. No Node.js runtime, Docker, or external UI framework is
+required either. The compiled CSS is committed to the repository, so the
+dashboard works out of the box.
 
 ## Quick start
 
@@ -114,11 +115,13 @@ background; **Export DOCX** downloads the current match set.
 
 ### Results
 
-Lists every matched listing from the last successful run. Filter by keyword,
+Lists every matched listing from the selected search run. Filter by keyword,
 minimum score, source, or employment type; sort by best match, newest posting,
 company, or title. Each card links to the original posting and shows the match
 score, matched skills, and score breakdown.
 
+Every completed run is stored in SQLite and listed under **Search history**. Use
+**View** to reopen an earlier run or the trash button to delete just that run.
 Results survive a failed or interrupted search. If a new run fails, the previous
 successful results stay visible and the error is shown in the UI.
 
@@ -202,14 +205,38 @@ of these values are editable in **Settings**.
 | Path                          | Purpose                                                        |
 | :---------------------------- | :------------------------------------------------------------- |
 | `data/user_config.json`       | Local configuration overrides, including Adzuna credentials    |
-| `data/search_results.json`    | Last successful search results and stats                       |
+| `data/quaero.db`              | SQLite search history: runs, listings, stats, and sources      |
 | `data/search_state.json`      | Current or last search progress and per-source status          |
+| `data/search_results.json`    | Legacy result snapshot, imported into SQLite once              |
 | `data/exports/`               | Generated DOCX snapshots                                       |
 | `quaero_matched_jobs.docx`    | CLI output document (appended on each run)                     |
 
-`data/user_config.json` and the generated result files are ignored by Git and
-written with owner-only permissions. API credentials are never returned to the
-browser: the Settings API exposes only whether a value is set.
+`data/user_config.json`, the SQLite database, and the generated result files are
+ignored by Git and written with owner-only permissions. API credentials are
+never returned to the browser: the Settings API exposes only whether a value is
+set.
+
+### Search history
+
+Completed searches are stored in `data/quaero.db` with the standard-library
+`sqlite3` module. The schema keeps one row per run in `search_runs` and one row
+per matched or near-miss listing in `search_jobs`, linked by a cascading foreign
+key. Per-source reports and score breakdowns are stored as JSON columns because
+they are run-specific metadata rather than values used in queries.
+
+On first startup, an existing `data/search_results.json` snapshot is imported
+once and the original file is left untouched. A marker in the `app_meta` table
+prevents the same snapshot from being re-imported after you clear history.
+
+The JSON API exposes the history as well:
+
+| Endpoint                        | Purpose                                      |
+| :------------------------------ | :------------------------------------------- |
+| `GET /api/history`              | List recent runs (`limit`, `offset`)         |
+| `GET /api/history/<run_id>`     | Read one run with its listings               |
+| `DELETE /api/history/<run_id>`  | Delete one run and its listings              |
+| `GET /api/results?run_id=<id>`  | Load a specific run for the results page     |
+| `POST /api/results/clear`       | Clear all saved runs                         |
 
 ## Project structure
 
@@ -226,7 +253,8 @@ Quaero/
 ├── services/
 │   ├── config_service.py      ← Merge, validate, persist configuration
 │   ├── job_fetcher.py         ← Query every enabled source
-│   ├── search_service.py      ← Background search manager and result storage
+│   ├── search_service.py      ← Background search manager and result loading
+│   ├── database.py            ← SQLite schema, CRUD, and JSON migration
 │   ├── export_service.py      ← DOCX snapshots for the web app
 │   └── storage.py             ← Atomic JSON helpers
 ├── job_sources/
@@ -259,6 +287,7 @@ Quaero/
 | `QUAERO_PORT`      | `5000`      | HTTP port                                    |
 | `QUAERO_DEBUG`     | `0`         | Set to `1` for Flask debug output            |
 | `QUAERO_DATA_DIR`  | `./data`    | Location for config, state, and results      |
+| `QUAERO_DB_PATH`   | `./data/quaero.db` | SQLite search history database         |
 | `QUAERO_LOG_LEVEL` | `INFO`      | Python logging level                         |
 
 Example:

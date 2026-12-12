@@ -4,8 +4,9 @@ Only one search runs at a time. The HTTP layer starts a daemon thread and polls
 the state exposed by :class:`SearchManager`; the browser therefore stays
 responsive while network requests to the job boards are in flight.
 
-Results from the last successful run are kept on disk and remain available if a
-later run fails or the server restarts mid-search.
+Completed runs are stored in SQLite through :mod:`services.database`, so the
+latest results survive a failed run, a restart, or a cleared browser session.
+Only the live progress state remains a small JSON file.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from matcher import deduplicate_jobs, filter_and_score_jobs
-from services import config_service
+from services import config_service, database
 from services.job_fetcher import fetch_all_jobs
 from services.storage import read_json, write_json_atomic
 
@@ -148,6 +149,11 @@ class SearchManager:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
+        try:
+            database.init_db()
+            database.migrate_json_results(RESULTS_PATH)
+        except Exception:  # pragma: no cover - depends on the local filesystem
+            log.exception("Could not initialize the search history database")
         self._results = self._load_results()
         self._state = self._load_state()
         if self._state.get("status") == "running":
@@ -168,11 +174,33 @@ class SearchManager:
     # ------------------------------------------------------------------
 
     def _load_results(self) -> dict:
-        data = read_json(RESULTS_PATH)
-        if isinstance(data, dict) and isinstance(data.get("jobs"), list):
+        try:
+            data = database.get_latest_run()
+        except Exception:  # pragma: no cover - depends on the local filesystem
+            log.exception("Could not read search history from SQLite")
+            # Last-resort fallback so an unreadable database does not hide the
+            # results that are still sitting in the legacy JSON snapshot.
+            legacy = read_json(RESULTS_PATH)
+            if isinstance(legacy, dict) and isinstance(legacy.get("jobs"), list):
+                base = _empty_results()
+                base.update(legacy)
+                return base
+            return _empty_results()
+
+        if isinstance(data, dict):
             base = _empty_results()
             base.update(data)
             return base
+
+        # An empty database is authoritative once migration has completed or
+        # the user deliberately cleared the history. Before that, keep serving
+        # the legacy snapshot so a failed import does not hide saved results.
+        if not database.json_migration_done():
+            legacy = read_json(RESULTS_PATH)
+            if isinstance(legacy, dict) and isinstance(legacy.get("jobs"), list):
+                base = _empty_results()
+                base.update(legacy)
+                return base
         return _empty_results()
 
     def _load_state(self) -> dict:
@@ -244,7 +272,19 @@ class SearchManager:
         with self._lock:
             return copy.deepcopy(self._state)
 
-    def get_results(self) -> dict:
+    def get_results(self, run_id: str | None = None) -> dict | None:
+        """Return the latest results, or one saved run when ``run_id`` is set."""
+        if run_id:
+            try:
+                payload = database.get_run(run_id)
+            except Exception:
+                log.exception("Could not read saved search %s", run_id)
+                raise
+            if payload is None:
+                return None
+            payload["search"] = self.get_state()
+            return payload
+
         with self._lock:
             payload = copy.deepcopy(self._results)
             payload["search"] = copy.deepcopy(self._state)
@@ -315,11 +355,11 @@ class SearchManager:
                 self._thread is not None and self._thread.is_alive()
             ):
                 raise SearchInProgress("Wait for the running search to finish first.")
+            database.clear_runs()
+            # A cleared history must not be re-imported from the legacy JSON
+            # snapshot on the next restart.
+            database.mark_json_migrated()
             self._results = _empty_results()
-            try:
-                RESULTS_PATH.unlink(missing_ok=True)
-            except OSError:
-                log.exception("Could not remove %s", RESULTS_PATH)
             self._state = _idle_state()
             self._persist_state()
 
@@ -465,6 +505,9 @@ class SearchManager:
                     "proficiency_level": profile["proficiency_level"],
                     "work_preferences": list(profile["work_preferences"]),
                     "locations": list(profile["locations"]),
+                    "target_titles": list(profile["target_titles"]),
+                    "target_skills": list(profile["target_skills"]),
+                    "target_job_types": list(profile["target_job_types"]),
                     "skill_count": len(profile["target_skills"]),
                 },
             }
@@ -479,7 +522,14 @@ class SearchManager:
             }
 
             self._change(run_id, phase="Saving results", progress=95)
-            write_json_atomic(RESULTS_PATH, results)
+            try:
+                database.save_run(results)
+            except Exception:  # pragma: no cover - depends on the local filesystem
+                log.exception("Could not save search results to SQLite")
+                warnings.append(
+                    "The search finished, but its results could not be saved to "
+                    "the search history database."
+                )
             with self._lock:
                 self._results = results
 

@@ -7,6 +7,10 @@
     results: null,
     jobs: [],
     filtered: [],
+    history: [],
+    historyLoaded: false,
+    currentRunId: null,
+    latestRunId: null,
     pollTimer: null,
     running: false
   };
@@ -52,12 +56,144 @@
       return;
     }
     const stats = state.results.stats || {};
+    const prefix = state.latestRunId && run.id !== state.latestRunId ? 'Saved run ' : 'Last run ';
     setText(
       'results-run-meta',
-      'Last run ' + Q.formatRelative(run.finished_at) + ' · ' +
+      prefix + Q.formatRelative(run.finished_at) + ' · ' +
       (stats.raw_jobs || 0) + ' listings scanned · ' +
       Q.formatDuration(run.duration_seconds)
     );
+  }
+
+  function buildHistoryRow(run) {
+    const row = document.createElement('div');
+    row.className = 'history-row' + (run.id === state.currentRunId ? ' is-active' : '');
+
+    const main = document.createElement('div');
+    main.className = 'history-main';
+
+    const title = document.createElement('strong');
+    title.className = 'history-title';
+    title.textContent = Q.formatRelative(run.finished_at) + ' · ' + (run.role_title || 'Search');
+    title.title = run.finished_at || '';
+    main.appendChild(title);
+
+    const meta = document.createElement('span');
+    meta.className = 'muted-copy';
+    const matches = run.matched_jobs || 0;
+    const parts = [
+      matches + ' ' + Q.pluralize(matches, 'match', 'matches'),
+      run.duration_seconds !== null && run.duration_seconds !== undefined
+        ? Q.formatDuration(run.duration_seconds)
+        : null,
+      run.proficiency_level || null
+    ].filter(Boolean);
+    meta.textContent = parts.join(' · ');
+    main.appendChild(meta);
+    row.appendChild(main);
+
+    const actions = document.createElement('div');
+    actions.className = 'history-actions';
+
+    if (run.id === state.currentRunId) {
+      const viewing = document.createElement('span');
+      viewing.className = 'source-badge history-current';
+      viewing.textContent = 'Viewing';
+      actions.appendChild(viewing);
+    } else {
+      const view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'btn btn-secondary btn-sm';
+      view.textContent = 'View';
+      view.addEventListener('click', function () { loadResults(run.id); });
+      actions.appendChild(view);
+    }
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'btn btn-ghost-danger btn-sm';
+    remove.title = 'Delete this saved search';
+    remove.setAttribute('aria-label', 'Delete saved search from ' + (run.finished_at || 'history'));
+    remove.appendChild(Q.svgIcon('trash', 15));
+    remove.addEventListener('click', function () { deleteHistoryRun(run); });
+    actions.appendChild(remove);
+
+    row.appendChild(actions);
+    return row;
+  }
+
+  function renderHistory(total) {
+    const list = $('history-list');
+    const empty = $('history-empty');
+    if (!list || !empty) return;
+
+    list.innerHTML = '';
+    if (!state.history.length) {
+      if (!state.historyLoaded) {
+        list.hidden = true;
+        empty.hidden = true;
+        setText('history-summary', 'Loading…');
+        return;
+      }
+      list.hidden = true;
+      empty.hidden = false;
+      setText('history-summary', 'No saved runs');
+      return;
+    }
+
+    empty.hidden = true;
+    list.hidden = false;
+    const count = typeof total === 'number' ? total : state.history.length;
+    setText('history-summary', count + ' ' + Q.pluralize(count, 'run') + ' saved');
+    state.history.forEach(function (run) { list.appendChild(buildHistoryRow(run)); });
+  }
+
+  async function loadHistory() {
+    try {
+      const data = await Q.api('/api/history?limit=20');
+      state.history = data.runs || [];
+      state.historyLoaded = true;
+      if (!state.latestRunId && state.history.length) {
+        state.latestRunId = state.history[0].id;
+      }
+      renderHistory(data.total);
+    } catch (error) {
+      state.history = [];
+      state.historyLoaded = true;
+      renderHistory();
+      const empty = $('history-empty');
+      if (empty) {
+        empty.hidden = false;
+        empty.textContent = 'Search history is unavailable: ' + error.message;
+      }
+      setText('history-summary', 'Unavailable');
+    }
+  }
+
+  async function deleteHistoryRun(run) {
+    const matches = run.matched_jobs || 0;
+    const confirmed = await Q.confirmDialog({
+      title: 'Delete this saved search?',
+      message: 'This removes the ' + Q.formatDate(run.finished_at) + ' run and its ' +
+        matches + ' ' + Q.pluralize(matches, 'match', 'matches') + ' from SQLite. ' +
+        'Other saved runs are kept.',
+      confirmLabel: 'Delete run',
+      danger: true
+    });
+    if (!confirmed) return;
+
+    try {
+      await Q.api('/api/history/' + encodeURIComponent(run.id), { method: 'DELETE' });
+      Q.toast('Saved search deleted.', 'success');
+      if (run.id === state.currentRunId) {
+        state.currentRunId = null;
+        state.latestRunId = null;
+        await loadResults();
+      }
+      await loadHistory();
+    } catch (error) {
+      Q.toast(error.message, 'error');
+    }
   }
 
   function populateFilters() {
@@ -346,15 +482,21 @@
     filtered.forEach(function (job) { list.appendChild(buildJobCard(job)); });
   }
 
-  async function loadResults() {
+  async function loadResults(runId) {
     try {
-      const data = await Q.api('/api/results');
+      const path = runId
+        ? '/api/results?run_id=' + encodeURIComponent(runId)
+        : '/api/results';
+      const data = await Q.api(path);
       state.results = data;
       state.jobs = data.jobs || [];
+      state.currentRunId = data.run ? data.run.id : null;
+      if (!runId && data.run) state.latestRunId = data.run.id;
       populateFilters();
       updateActionButtons();
       renderRunMeta();
       renderJobs();
+      renderHistory();
 
       const search = data.search || {};
       if (search.status === 'running') {
@@ -414,6 +556,7 @@
         setBanner('success', 'Search complete — ' + count + ' ' + Q.pluralize(count, 'match', 'matches') + ' found.');
         Q.toast('Search complete — ' + count + ' ' + Q.pluralize(count, 'match', 'matches') + ' found.', 'success');
         await loadResults();
+        await loadHistory();
       } else if (status.status === 'failed') {
         setBanner('danger', status.error || 'The search failed.');
         Q.toast(status.error || 'Search failed.', 'error');
@@ -458,9 +601,9 @@
 
   async function clearResults() {
     const confirmed = await Q.confirmDialog({
-      title: 'Clear saved results?',
-      message: 'This removes the locally saved matches and their source breakdown. Your settings are not affected.',
-      confirmLabel: 'Clear results',
+      title: 'Clear search history?',
+      message: 'This removes every saved search run and its matches from the local SQLite database. Your settings are not affected.',
+      confirmLabel: 'Clear history',
       danger: true
     });
     if (!confirmed) return;
@@ -469,11 +612,15 @@
     Q.setLoading(button, true, 'Clearing…');
     try {
       await Q.api('/api/results/clear', { method: 'POST' });
-      Q.toast('Saved results cleared.', 'success');
+      Q.toast('Search history cleared.', 'success');
       stopPolling();
       state.results = null;
       state.jobs = [];
+      state.currentRunId = null;
+      state.latestRunId = null;
+      state.history = [];
       await loadResults();
+      await loadHistory();
     } catch (error) {
       Q.toast(error.message, 'error');
     } finally {
@@ -530,7 +677,8 @@
 
   async function init() {
     wireEvents();
-    await loadResults();
+    await Promise.all([loadResults(), loadHistory()]);
+    renderHistory();
   }
 
   if (document.readyState === 'loading') {
