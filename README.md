@@ -6,12 +6,15 @@
 
 **Stop searching jobs manually. Let your skills do the hunting.**
 
-Quaero is a local-first job search tool for tech roles. It aggregates listings from
-LinkedIn, Wellfound, Greenhouse, Lever, Ashby, Workable, We Work Remotely,
-Jobicy, Simplify's new-grad and internship boards, Remote OK, and optionally
-Adzuna, removes the noise, and ranks every remaining listing against your skills
-and experience guardrails. Use it from a clean web dashboard or the original
-command line.
+Quaero is a local-first, self-hostable job search dashboard for tech roles. It
+aggregates listings from LinkedIn, Wellfound, Greenhouse, Lever, Ashby,
+Workable, We Work Remotely, Jobicy, Simplify's new-grad and internship boards,
+Remote OK, and optionally Adzuna, removes the noise, and ranks every remaining
+listing against your skills and experience guardrails.
+
+Every account gets a private profile, Adzuna credentials, live search, and saved
+history. Run Quaero locally from the web dashboard or the command line, or
+deploy it with the included Render Blueprint.
 
 [![Python Version](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -30,7 +33,7 @@ before you ever see a listing:
 - Drops listings outside your work modes and employment types.
 - Removes senior titles, stale postings, and roles above your experience ceiling.
 - Scores the rest against your target titles and technical skills.
-- Shows the matches in a local dashboard and exports them to a clean DOCX.
+- Shows the matches in the dashboard and exports them to a clean DOCX.
 
 Everything can run on your machine. The web server binds to `127.0.0.1` by
 default, and no profile data, results, or API credentials are sent anywhere
@@ -334,8 +337,12 @@ use. Keep it on localhost for personal use, or deploy it with HTTPS and
 
 ## Deploy on Render
 
+### Blueprint (recommended)
+
 The repository includes a Render Blueprint (`render.yaml`) and a GitHub Actions
-workflow (`.github/workflows/ci.yml`).
+workflow (`.github/workflows/ci.yml`). The Blueprint sets the build command, the
+single-worker start command, the health check, the Python version, and the
+session environment variables.
 
 1. In Render, choose **New → Blueprint**, select this repository, and apply
    `render.yaml`.
@@ -343,6 +350,36 @@ workflow (`.github/workflows/ci.yml`).
    **Settings → Secrets and variables → Actions** as `RENDER_DEPLOY_HOOK_URL`.
 3. Push to `main`. GitHub Actions runs the test suite first, then calls the
    Render deploy hook only if the tests pass.
+
+### Manual web service
+
+If you use Render's **New → Web Service** form instead, set:
+
+| Setting | Value |
+| :--- | :--- |
+| Name | `Quaero` |
+| Environment | `Production` |
+| Language | `Python 3` |
+| Branch | `main` |
+| Region | Your preferred region |
+| Root Directory | Leave blank |
+| Build Command | `python -m pip install --upgrade pip && pip install -r requirements.txt` |
+| Start Command | `gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT app:app` |
+| Health Check Path | `/healthz` |
+| Auto-Deploy | `No`, if deploying through the GitHub Actions hook |
+
+Add these environment variables:
+
+| Key | Value |
+| :--- | :--- |
+| `PYTHON_VERSION` | `3.12.8` |
+| `QUAERO_LOG_LEVEL` | `INFO` |
+| `QUAERO_COOKIE_SECURE` | `1` |
+| `QUAERO_SECRET_KEY` | Generate a long random value |
+
+The autofilled `gunicorn your_application.wsgi` start command is not correct for
+Quaero. Keep **one worker**: the background search manager lives inside the
+process and multiple workers would not share its state.
 
 Render starts the app with a single Gunicorn worker because the background
 search thread lives inside the process. The app binds to Render's `$PORT` and
