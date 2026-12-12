@@ -1,9 +1,9 @@
 """Configuration loading, validation, and persistence.
 
-``config.py`` remains the source of default values. Anything the user changes
-through the local web interface is stored in ``data/user_config.json`` and
-layered on top of those defaults. The merged result is the *effective*
-configuration used by both the CLI and the web application.
+``config.py`` remains the source of default values. The CLI layers the legacy
+``data/user_config.json`` on top of those defaults. Each web account has a
+private override file under ``data/users/<id>/user_config.json`` instead. The
+merged result is that account's *effective* configuration.
 
 The public JSON sent to the browser never contains API credentials.
 """
@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("QUAERO_DATA_DIR", BASE_DIR / "data")).expanduser()
 USER_CONFIG_PATH = DATA_DIR / "user_config.json"
+LEGACY_RESULTS_PATH = DATA_DIR / "search_results.json"
 
 PROFICIENCY_LEVELS = ["Intern", "Entry-Level", "Junior", "Mid-Level"]
 WORK_MODES = ["remote", "hybrid", "on-site"]
@@ -672,12 +673,20 @@ def _validate_final(cfg: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _read_user_file() -> dict | None:
-    if not USER_CONFIG_PATH.exists():
+def _config_path(user_id: int | None = None) -> Path:
+    """Return the legacy config path or one account's private override file."""
+    if user_id is None:
+        return USER_CONFIG_PATH
+    return DATA_DIR / "users" / str(int(user_id)) / "user_config.json"
+
+
+def _read_user_file(user_id: int | None = None) -> dict | None:
+    path = _config_path(user_id)
+    if not path.exists():
         return None
-    data = read_json(USER_CONFIG_PATH)
+    data = read_json(path)
     if data is None:
-        log.warning("Could not read %s", USER_CONFIG_PATH)
+        log.warning("Could not read %s", path)
         return None
     return data if isinstance(data, dict) else None
 
@@ -687,32 +696,47 @@ def _read_user_file() -> dict | None:
 # ---------------------------------------------------------------------------
 
 
-def ensure_user_config() -> None:
-    """Create the local data directory and an empty override file on first run.
+def ensure_user_config(user_id: int | None = None) -> None:
+    """Create the data directory and an empty override file on first run.
 
-    The override file deliberately starts as an empty object so that ``config.py``
-    remains the live source of defaults. Once the user saves settings through the
-    dashboard, the full effective configuration is written here.
+    Without ``user_id`` this maintains the legacy file used by the CLI. With a
+    ``user_id`` it creates that account's private override file. The override
+    deliberately starts as an empty object so ``config.py`` remains the live
+    source of defaults.
     """
+    path = _config_path(user_id)
     with _lock:
-        if USER_CONFIG_PATH.exists():
+        if path.exists():
             return
         try:
-            write_json_atomic(USER_CONFIG_PATH, {})
+            write_json_atomic(path, {})
         except OSError as exc:
-            log.warning("Could not create %s: %s", USER_CONFIG_PATH, exc)
+            log.warning("Could not create %s: %s", path, exc)
 
 
-def get_effective_config() -> dict:
+def adopt_legacy_config(user_id: int) -> None:
+    """Copy the pre-accounts settings file to the first account."""
+    target = _config_path(user_id)
+    with _lock:
+        if target.exists():
+            return
+        data = _read_user_file(None) if USER_CONFIG_PATH.exists() else {}
+        try:
+            write_json_atomic(target, data or {})
+        except OSError as exc:
+            log.warning("Could not create %s: %s", target, exc)
+
+
+def get_effective_config(user_id: int | None = None) -> dict:
     with _lock:
         defaults = _default_config()
-        override = _read_user_file()
+        override = _read_user_file(user_id)
         merged = _deep_merge(defaults, override) if override else defaults
         return _normalize(merged)
 
 
-def get_public_config() -> dict:
-    cfg = get_effective_config()
+def get_public_config(user_id: int | None = None) -> dict:
+    cfg = get_effective_config(user_id)
     public = copy.deepcopy(cfg)
     adzuna = public["sources"]["adzuna"]
     has_id = bool(adzuna.pop("app_id", ""))
@@ -738,13 +762,14 @@ def get_public_config() -> dict:
     return public
 
 
-def save_user_config(payload: Any) -> dict:
+def save_user_config(payload: Any, user_id: int | None = None) -> dict:
     errors = _validate_raw(payload)
     if errors:
         raise ConfigValidationError(errors)
 
+    path = _config_path(user_id)
     with _lock:
-        current = get_effective_config()
+        current = get_effective_config(user_id)
         incoming = copy.deepcopy(payload)
 
         adzuna_incoming = (
@@ -776,25 +801,26 @@ def save_user_config(payload: Any) -> dict:
         if final_errors:
             raise ConfigValidationError(final_errors)
 
-        write_json_atomic(USER_CONFIG_PATH, candidate)
+        write_json_atomic(path, candidate)
 
-    return get_public_config()
+    return get_public_config(user_id)
 
 
-def reset_user_config() -> dict:
+def reset_user_config(user_id: int | None = None) -> dict:
     """Remove local overrides so ``config.py`` becomes authoritative again."""
     with _lock:
-        write_json_atomic(USER_CONFIG_PATH, {})
-    return get_public_config()
+        write_json_atomic(_config_path(user_id), {})
+    return get_public_config(user_id)
 
 
-def clear_adzuna_credentials() -> dict:
+def clear_adzuna_credentials(user_id: int | None = None) -> dict:
+    path = _config_path(user_id)
     with _lock:
-        cfg = get_effective_config()
+        cfg = get_effective_config(user_id)
         cfg["sources"]["adzuna"]["app_id"] = ""
         cfg["sources"]["adzuna"]["app_key"] = ""
-        write_json_atomic(USER_CONFIG_PATH, cfg)
-    return get_public_config()
+        write_json_atomic(path, cfg)
+    return get_public_config(user_id)
 
 
 def build_profile(cfg: dict | None = None) -> dict:
@@ -816,8 +842,8 @@ def build_profile(cfg: dict | None = None) -> dict:
     }
 
 
-def get_runtime_config() -> dict:
-    cfg = get_effective_config()
+def get_runtime_config(user_id: int | None = None) -> dict:
+    cfg = get_effective_config(user_id)
     return {
         "config": cfg,
         "profile": build_profile(cfg),

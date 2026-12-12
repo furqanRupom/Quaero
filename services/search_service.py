@@ -1,12 +1,12 @@
-"""Background search runner and local result persistence.
+"""Background search runner and per-account result persistence.
 
-Only one search runs at a time. The HTTP layer starts a daemon thread and polls
-the state exposed by :class:`SearchManager`; the browser therefore stays
+Each account owns one :class:`SearchManager`, so two users can search at the
+same time without seeing each other's progress or results. The HTTP layer starts
+a daemon thread and polls the state exposed by the manager; the browser stays
 responsive while network requests to the job boards are in flight.
 
-Completed runs are stored in SQLite through :mod:`services.database`, so the
-latest results survive a failed run, a restart, or a cleared browser session.
-Only the live progress state remains a small JSON file.
+Completed runs are stored in SQLite through :mod:`services.database`, scoped by
+account. Only live progress remains a small JSON file per account.
 """
 
 from __future__ import annotations
@@ -27,8 +27,7 @@ from services.storage import read_json, write_json_atomic
 
 log = logging.getLogger(__name__)
 
-RESULTS_PATH = config_service.DATA_DIR / "search_results.json"
-STATE_PATH = config_service.DATA_DIR / "search_state.json"
+STATE_DIR = config_service.DATA_DIR / "search_state"
 
 STAT_KEYS = (
     "raw_jobs",
@@ -144,14 +143,15 @@ def _sanitize_config_error(message: str, cfg: dict) -> str:
 
 
 class SearchManager:
-    """Owns the search thread, its current state, and the last good results."""
+    """Owns one account's search thread, live state, and last good results."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int) -> None:
+        self.user_id = int(user_id)
+        self._state_path = STATE_DIR / f"{self.user_id}.json"
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
         try:
             database.init_db()
-            database.migrate_json_results(RESULTS_PATH)
         except Exception:  # pragma: no cover - depends on the local filesystem
             log.exception("Could not initialize the search history database")
         self._results = self._load_results()
@@ -175,36 +175,19 @@ class SearchManager:
 
     def _load_results(self) -> dict:
         try:
-            data = database.get_latest_run()
+            data = database.get_latest_run(self.user_id)
         except Exception:  # pragma: no cover - depends on the local filesystem
             log.exception("Could not read search history from SQLite")
-            # Last-resort fallback so an unreadable database does not hide the
-            # results that are still sitting in the legacy JSON snapshot.
-            legacy = read_json(RESULTS_PATH)
-            if isinstance(legacy, dict) and isinstance(legacy.get("jobs"), list):
-                base = _empty_results()
-                base.update(legacy)
-                return base
             return _empty_results()
 
         if isinstance(data, dict):
             base = _empty_results()
             base.update(data)
             return base
-
-        # An empty database is authoritative once migration has completed or
-        # the user deliberately cleared the history. Before that, keep serving
-        # the legacy snapshot so a failed import does not hide saved results.
-        if not database.json_migration_done():
-            legacy = read_json(RESULTS_PATH)
-            if isinstance(legacy, dict) and isinstance(legacy.get("jobs"), list):
-                base = _empty_results()
-                base.update(legacy)
-                return base
         return _empty_results()
 
     def _load_state(self) -> dict:
-        data = read_json(STATE_PATH)
+        data = read_json(self._state_path)
         if isinstance(data, dict) and data.get("status") in {
             "idle",
             "running",
@@ -237,7 +220,7 @@ class SearchManager:
 
     def _persist_state(self) -> None:
         try:
-            write_json_atomic(STATE_PATH, self._state)
+            write_json_atomic(self._state_path, self._state)
         except OSError:
             log.exception("Could not persist search state")
 
@@ -273,10 +256,10 @@ class SearchManager:
             return copy.deepcopy(self._state)
 
     def get_results(self, run_id: str | None = None) -> dict | None:
-        """Return the latest results, or one saved run when ``run_id`` is set."""
+        """Return this account's latest results, or one saved run."""
         if run_id:
             try:
-                payload = database.get_run(run_id)
+                payload = database.get_run(run_id, self.user_id)
             except Exception:
                 log.exception("Could not read saved search %s", run_id)
                 raise
@@ -301,7 +284,7 @@ class SearchManager:
             ):
                 raise SearchInProgress("A search is already running.")
 
-            cfg = config_service.get_effective_config()
+            cfg = config_service.get_effective_config(self.user_id)
             profile = config_service.build_profile(cfg)
             sources = cfg["sources"]
             enabled = [key for key in config_service.SOURCE_KEYS if sources[key]["enabled"]]
@@ -355,10 +338,7 @@ class SearchManager:
                 self._thread is not None and self._thread.is_alive()
             ):
                 raise SearchInProgress("Wait for the running search to finish first.")
-            database.clear_runs()
-            # A cleared history must not be re-imported from the legacy JSON
-            # snapshot on the next restart.
-            database.mark_json_migrated()
+            database.clear_runs(self.user_id)
             self._results = _empty_results()
             self._state = _idle_state()
             self._persist_state()
@@ -523,7 +503,7 @@ class SearchManager:
 
             self._change(run_id, phase="Saving results", progress=95)
             try:
-                database.save_run(results)
+                database.save_run(results, self.user_id)
             except Exception:  # pragma: no cover - depends on the local filesystem
                 log.exception("Could not save search results to SQLite")
                 warnings.append(

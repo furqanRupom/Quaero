@@ -1,0 +1,42 @@
+{% extends "auth_base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Create an account · Quaero{% endblock %}
+
+{% block content %}
+<span class="eyebrow">Get started</span>
+<h1 class="auth-title">Create an account</h1>
+<p class="muted-copy auth-copy">Your settings and search history stay private to this account.</p>
+
+{% if error %}
+<div class="alert alert-danger auth-alert">
+  <div class="alert-icon">{{ icons.icon('alert-circle', 18) }}</div>
+  <div class="alert-copy"><p>{{ error }}</p></div>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('auth.register') }}" class="auth-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <label class="field" for="register-username">
+    <span class="field-label">Username</span>
+    <input class="input" id="register-username" name="username" type="text" value="{{ username }}" autocomplete="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" required autofocus>
+    <span class="field-hint">3-32 characters: letters, numbers, dots, dashes, or underscores.</span>
+  </label>
+
+  <label class="field" for="register-password">
+    <span class="field-label">Password</span>
+    <input class="input" id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+    <span class="field-hint">At least 8 characters.</span>
+  </label>
+
+  <label class="field" for="register-confirm">
+    <span class="field-label">Confirm password</span>
+    <input class="input" id="register-confirm" name="confirm_password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+  </label>
+
+  <button class="btn btn-primary btn-lg auth-submit" type="submit">Create account</button>
+</form>
+
+<p class="auth-switch">Already have an account? <a class="text-link" href="{{ url_for('auth.login') }}">Sign in</a></p>
+{% endblock %}

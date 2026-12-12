@@ -326,6 +326,14 @@ code {
   color: var(--text-secondary);
 }
 
+.sidebar-logout {
+  margin-top: 12px;
+
+  .btn {
+    width: 100%;
+  }
+}
+
 .sidebar-footer {
   display: flex;
   align-items: center;
@@ -2736,6 +2744,77 @@ code {
   .meta-chip span {
     max-width: 22ch;
   }
+}
+
+// Authentication -------------------------------------------------------------
+
+.auth-body {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  background:
+    radial-gradient(900px 500px at 50% -10%, var(--accent-soft), transparent 70%),
+    var(--bg);
+}
+
+.auth-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(100%, 430px);
+}
+
+.auth-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+
+.auth-card {
+  padding: clamp(24px, 4vw, 34px);
+}
+
+.auth-title {
+  margin-top: 4px;
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+
+.auth-copy {
+  margin-top: 6px;
+}
+
+.auth-alert {
+  margin-top: 18px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.auth-submit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.auth-switch {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.auth-footnote {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  text-align: center;
 }
 
 // Motion preferences --------------------------------------------------------

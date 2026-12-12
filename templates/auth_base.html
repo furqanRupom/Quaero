@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#08090a">
+  <title>{% block title %}Quaero{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('quaero-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (error) { /* localStorage can be unavailable */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body class="auth-body">
+  {% import "_icons.html" as icons %}
+  <main class="auth-shell">
+    <div class="auth-brand-row">
+      <a class="brand" href="{{ url_for('pages.dashboard') }}" aria-label="Quaero dashboard">
+        <span class="brand-mark" aria-hidden="true">Q</span>
+        <span class="brand-copy">
+          <strong>Quaero</strong>
+          <small>job search, refined</small>
+        </span>
+      </a>
+      <button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="Toggle color theme" title="Toggle color theme">
+        {{ icons.icon('sun', 17, 'icon-sun') }}
+        {{ icons.icon('moon', 17, 'icon-moon') }}
+      </button>
+    </div>
+
+    <section class="card auth-card">
+      {% block content %}{% endblock %}
+    </section>
+
+    <p class="auth-footnote">Every account keeps its own profile, searches, and history.</p>
+  </main>
+
+  <script src="{{ url_for('static', filename='js/common.js') }}"></script>
+</body>
+</html>

@@ -1,10 +1,10 @@
-"""SQLite persistence for completed search runs.
+"""SQLite persistence for accounts and completed search runs.
 
-Every finished search is stored once in ``search_runs`` with one row per
-matched or near-miss listing in ``search_jobs``. The module opens a short-lived
-connection per operation instead of sharing a global connection, so it is safe
-to call from Flask requests and from the background search thread at the same
-time.
+Every account owns its settings file and its search runs. Each finished search
+is stored once in ``search_runs`` with one row per matched or near-miss listing
+in ``search_jobs``. The module opens a short-lived connection per operation
+instead of sharing a global connection, so it is safe to call from Flask
+requests and from background search threads at the same time.
 
 SQLite is part of the Python standard library, so this adds no dependency.
 """
@@ -30,7 +30,7 @@ DB_PATH = Path(
     os.environ.get("QUAERO_DB_PATH", config_service.DATA_DIR / "quaero.db")
 ).expanduser()
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 JSON_MIGRATION_KEY = "results_json_migrated"
 
 SCHEMA = """
@@ -39,8 +39,16 @@ CREATE TABLE IF NOT EXISTS app_meta (
     value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS search_runs (
     id TEXT PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     started_at TEXT,
     finished_at TEXT NOT NULL,
     duration_seconds REAL,
@@ -87,12 +95,13 @@ CREATE INDEX IF NOT EXISTS idx_search_jobs_run
 
 INSERT_RUN = """
 INSERT INTO search_runs (
-    id, started_at, finished_at, duration_seconds, role_title,
+    id, user_id, started_at, finished_at, duration_seconds, role_title,
     proficiency_level, work_preferences, locations, target_titles,
     target_skills, target_job_types, skill_count, stats, rejection_log,
     sources, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
+    user_id = excluded.user_id,
     started_at = excluded.started_at,
     finished_at = excluded.finished_at,
     duration_seconds = excluded.duration_seconds,
@@ -153,9 +162,25 @@ def _restrict_permissions() -> None:
 
 
 def init_db() -> None:
-    """Create the schema if needed and record the schema version."""
+    """Create the schema if needed and upgrade older history databases."""
     with _connection() as connection:
         connection.executescript(SCHEMA)
+        # Databases created before accounts existed have no ``user_id`` column.
+        # The column stays nullable so those rows can be claimed by the first
+        # account instead of being deleted.
+        columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(search_runs)")
+        }
+        if "user_id" not in columns:
+            connection.execute(
+                "ALTER TABLE search_runs ADD COLUMN user_id INTEGER "
+                "REFERENCES users(id) ON DELETE CASCADE"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_search_runs_user_finished "
+            "ON search_runs(user_id, finished_at DESC, created_at DESC)"
+        )
         connection.execute(
             "INSERT INTO app_meta (key, value) VALUES ('schema_version', ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -196,6 +221,77 @@ def _set_meta(key: str, value: str) -> None:
         )
 
 
+# ---------------------------------------------------------------------------
+# Accounts
+# ---------------------------------------------------------------------------
+
+
+def count_users() -> int:
+    with _connection() as connection:
+        row = connection.execute("SELECT COUNT(*) FROM users").fetchone()
+    return int(row[0]) if row else 0
+
+
+def create_user(username: str, password_hash: str) -> dict:
+    """Insert one account and return its public fields.
+
+    Raises ``sqlite3.IntegrityError`` when the username is already taken.
+    """
+    created_at = _now()
+    with _connection() as connection:
+        cursor = connection.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)",
+            (username, password_hash, created_at),
+        )
+        user_id = int(cursor.lastrowid)
+    return {"id": user_id, "username": username, "created_at": created_at}
+
+
+def get_user(user_id: int) -> dict | None:
+    """Return public account fields without the password hash."""
+    with _connection() as connection:
+        row = connection.execute(
+            "SELECT id, username, created_at FROM users WHERE id = ?",
+            (int(user_id),),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": int(row["id"]),
+        "username": row["username"],
+        "created_at": row["created_at"],
+    }
+
+
+def get_user_by_username(username: str) -> dict | None:
+    """Return an account including its password hash for authentication."""
+    with _connection() as connection:
+        row = connection.execute(
+            "SELECT id, username, password_hash, created_at FROM users "
+            "WHERE username = ? COLLATE NOCASE",
+            (username,),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": int(row["id"]),
+        "username": row["username"],
+        "password_hash": row["password_hash"],
+        "created_at": row["created_at"],
+    }
+
+
+def claim_unowned_runs(user_id: int) -> int:
+    """Attach runs saved before accounts existed to the first account."""
+    with _connection() as connection:
+        cursor = connection.execute(
+            "UPDATE search_runs SET user_id = ? WHERE user_id IS NULL",
+            (int(user_id),),
+        )
+        claimed = cursor.rowcount
+    return max(0, claimed)
+
+
 def _job_key(job: dict) -> str:
     key = str(job.get("id") or "").strip()
     if key:
@@ -228,7 +324,7 @@ def _job_row(run_id: str, job: dict, is_near_miss: int) -> tuple:
     )
 
 
-def _run_values(payload: dict) -> tuple:
+def _run_values(payload: dict, user_id: int) -> tuple:
     run = payload.get("run")
     if not isinstance(run, dict):
         raise ValueError("Search run metadata is missing.")
@@ -250,6 +346,7 @@ def _run_values(payload: dict) -> tuple:
 
     return (
         run_id,
+        int(user_id),
         str(run.get("started_at") or "") or None,
         str(run.get("finished_at") or "") or _now(),
         duration,
@@ -268,9 +365,9 @@ def _run_values(payload: dict) -> tuple:
     )
 
 
-def save_run(payload: dict) -> str:
-    """Insert or replace one completed search and its listings."""
-    values = _run_values(payload)
+def save_run(payload: dict, user_id: int) -> str:
+    """Insert or replace one completed search and its listings for one account."""
+    values = _run_values(payload, user_id)
     run_id = values[0]
     jobs = payload.get("jobs") if isinstance(payload.get("jobs"), list) else []
     near_misses = (
@@ -291,11 +388,17 @@ def save_run(payload: dict) -> str:
     return run_id
 
 
-def run_exists(run_id: str) -> bool:
+def run_exists(run_id: str, user_id: int | None = None) -> bool:
     with _connection() as connection:
-        row = connection.execute(
-            "SELECT 1 FROM search_runs WHERE id = ?", (run_id,)
-        ).fetchone()
+        if user_id is None:
+            row = connection.execute(
+                "SELECT 1 FROM search_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+        else:
+            row = connection.execute(
+                "SELECT 1 FROM search_runs WHERE id = ? AND user_id = ?",
+                (run_id, int(user_id)),
+            ).fetchone()
     return row is not None
 
 
@@ -357,24 +460,26 @@ def _payload_from_row(connection: sqlite3.Connection, row: sqlite3.Row) -> dict:
     }
 
 
-def get_run(run_id: str) -> dict | None:
+def get_run(run_id: str, user_id: int) -> dict | None:
     with _connection() as connection:
         row = connection.execute(
-            "SELECT * FROM search_runs WHERE id = ?", (run_id,)
+            "SELECT * FROM search_runs WHERE id = ? AND user_id = ?",
+            (run_id, int(user_id)),
         ).fetchone()
         return _payload_from_row(connection, row) if row else None
 
 
-def get_latest_run() -> dict | None:
+def get_latest_run(user_id: int) -> dict | None:
     with _connection() as connection:
         row = connection.execute(
-            "SELECT * FROM search_runs "
-            "ORDER BY finished_at DESC, created_at DESC, id DESC LIMIT 1"
+            "SELECT * FROM search_runs WHERE user_id = ? "
+            "ORDER BY finished_at DESC, created_at DESC, id DESC LIMIT 1",
+            (int(user_id),),
         ).fetchone()
         return _payload_from_row(connection, row) if row else None
 
 
-def list_runs(limit: int = 20, offset: int = 0) -> list[dict]:
+def list_runs(user_id: int, limit: int = 20, offset: int = 0) -> list[dict]:
     with _connection() as connection:
         rows = connection.execute(
             """
@@ -395,10 +500,11 @@ def list_runs(limit: int = 20, offset: int = 0) -> list[dict]:
                     WHERE j.run_id = r.id AND j.is_near_miss = 1
                 ) AS near_misses
             FROM search_runs r
+            WHERE r.user_id = ?
             ORDER BY r.finished_at DESC, r.created_at DESC, r.id DESC
             LIMIT ? OFFSET ?
             """,
-            (limit, offset),
+            (int(user_id), limit, offset),
         ).fetchall()
 
     return [
@@ -417,22 +523,30 @@ def list_runs(limit: int = 20, offset: int = 0) -> list[dict]:
     ]
 
 
-def count_runs() -> int:
+def count_runs(user_id: int) -> int:
     with _connection() as connection:
-        row = connection.execute("SELECT COUNT(*) FROM search_runs").fetchone()
+        row = connection.execute(
+            "SELECT COUNT(*) FROM search_runs WHERE user_id = ?",
+            (int(user_id),),
+        ).fetchone()
     return int(row[0]) if row else 0
 
 
-def delete_run(run_id: str) -> bool:
+def delete_run(run_id: str, user_id: int) -> bool:
     with _connection() as connection:
-        cursor = connection.execute("DELETE FROM search_runs WHERE id = ?", (run_id,))
+        cursor = connection.execute(
+            "DELETE FROM search_runs WHERE id = ? AND user_id = ?",
+            (run_id, int(user_id)),
+        )
         removed = cursor.rowcount > 0
     return removed
 
 
-def clear_runs() -> int:
+def clear_runs(user_id: int) -> int:
     with _connection() as connection:
-        cursor = connection.execute("DELETE FROM search_runs")
+        cursor = connection.execute(
+            "DELETE FROM search_runs WHERE user_id = ?", (int(user_id),)
+        )
         removed = cursor.rowcount
     return max(0, removed)
 
@@ -445,11 +559,11 @@ def json_migration_done() -> bool:
     return bool(_get_meta(JSON_MIGRATION_KEY))
 
 
-def migrate_json_results(path: Path) -> str | None:
-    """Import the legacy ``search_results.json`` snapshot exactly once.
+def migrate_json_results(path: Path, user_id: int) -> str | None:
+    """Import the legacy ``search_results.json`` snapshot for one account.
 
     The original file is never modified or deleted. A marker in ``app_meta``
-    prevents a cleared history from being resurrected on the next restart.
+    ensures the same snapshot is imported only once.
     """
     if _get_meta(JSON_MIGRATION_KEY):
         return None
@@ -463,7 +577,7 @@ def migrate_json_results(path: Path) -> str | None:
         return None
 
     if not run_exists(run_id):
-        save_run(data)
+        save_run(data, user_id)
         log.info("Migrated search history from %s", path)
     mark_json_migrated(run_id)
     return run_id

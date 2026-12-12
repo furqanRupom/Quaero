@@ -1,26 +1,77 @@
 #!/usr/bin/env python3
-"""Quaero local web application.
+"""Quaero web application.
 
-Run:
+Run locally:
 
     python app.py
 
 The server binds to 127.0.0.1 by default, so the dashboard is only reachable
 from this machine. Set QUAERO_HOST / QUAERO_PORT / QUAERO_DEBUG to override.
+
+Each visitor creates an account. Accounts own their settings, live search, and
+history, so a public deployment can safely host several people.
+
+For a public deployment, run it behind Gunicorn:
+
+    gunicorn --workers 1 --threads 8 --bind 0.0.0.0:$PORT app:app
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import secrets
+import threading
+from datetime import timedelta
 from urllib.parse import urlparse
 
-from flask import Flask, jsonify, render_template, request
+from flask import (
+    Flask,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 
 from routes.api import bp as api_bp
+from routes.auth import bp as auth_bp
 from routes.pages import bp as pages_bp
-from services import config_service
-from services.search_service import SearchManager
+from services import config_service, database
+
+log = logging.getLogger(__name__)
+
+
+def _load_secret_key() -> str:
+    """Use the environment key, or keep a generated one in the data directory."""
+    configured = os.environ.get("QUAERO_SECRET_KEY", "").strip()
+    if configured:
+        return configured
+
+    path = config_service.DATA_DIR / "secret_key"
+    try:
+        if path.exists():
+            saved = path.read_text(encoding="utf-8").strip()
+            if saved:
+                return saved
+        generated = secrets.token_hex(32)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(generated + "\n", encoding="utf-8")
+        os.chmod(path, 0o600)
+        return generated
+    except OSError:
+        log.warning("Could not persist a session secret; sessions reset on restart")
+        return secrets.token_hex(32)
+
+
+def _csrf_token() -> str:
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
 
 
 def create_app() -> Flask:
@@ -34,26 +85,72 @@ def create_app() -> Flask:
         JSON_SORT_KEYS=False,
         MAX_CONTENT_LENGTH=2 * 1024 * 1024,
         TEMPLATES_AUTO_RELOAD=os.environ.get("QUAERO_DEBUG", "0") == "1",
+        SECRET_KEY=_load_secret_key(),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("QUAERO_COOKIE_SECURE", "0") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
     )
 
     # Make the local data directory obvious on first launch. The config layer
     # itself remains usable even if this fails (for example on a read-only FS).
     config_service.ensure_user_config()
 
-    # One search manager per Flask app. It owns the background thread and keeps
-    # the last successful results available while a new search is running.
-    app.extensions["quaero_search"] = SearchManager()
+    # Create the account/history tables before any request can try to register
+    # or look up a session.
+    try:
+        database.init_db()
+    except Exception:  # pragma: no cover - depends on the local filesystem
+        log.exception("Could not initialize the accounts database")
+
+    # One search manager per account, created on demand. Keeping the registry
+    # on the app lets each user own an independent background search.
+    app.extensions["quaero_search_managers"] = {}
+    app.extensions["quaero_search_managers_lock"] = threading.Lock()
 
     app.register_blueprint(pages_bp)
+    app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
+
+    @app.context_processor
+    def inject_auth_context():
+        return {
+            "csrf_token": _csrf_token(),
+            "current_user": getattr(g, "user", None),
+        }
+
+    @app.before_request
+    def require_login():
+        """Load the signed-in account and gate every page and API route."""
+        if request.endpoint in {"auth.login", "auth.register", "healthz", "static"}:
+            return None
+        if g.get("user") is not None:
+            return None
+
+        user_id = session.get("user_id")
+        if user_id is not None:
+            user = database.get_user(user_id)
+            if user is not None:
+                g.user = user
+                return None
+            session.clear()
+
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Sign in to continue."}), 401
+        return redirect(url_for("auth.login", next=request.full_path))
+
+    @app.get("/healthz")
+    def healthz():
+        return jsonify({"status": "ok", "service": "quaero"})
 
     @app.before_request
     def block_cross_origin_writes():
         """Reject state-changing API calls coming from another origin.
 
-        Quaero has no login, so this lightweight check prevents a random website
-        from submitting a form to localhost to reset settings or start searches.
-        Requests without an Origin header (curl, the CLI, tests) still work.
+        Accounts rely on a SameSite session cookie, and this check adds a second
+        barrier so a random website cannot submit a form to reset settings or
+        start searches. Requests without an Origin header (curl, the CLI, tests)
+        still work.
         """
         if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
             return None

@@ -1,0 +1,36 @@
+{% extends "auth_base.html" %}
+{% import "_icons.html" as icons %}
+
+{% block title %}Sign in · Quaero{% endblock %}
+
+{% block content %}
+<span class="eyebrow">Welcome back</span>
+<h1 class="auth-title">Sign in</h1>
+<p class="muted-copy auth-copy">Use your account to see your own searches and saved runs.</p>
+
+{% if error %}
+<div class="alert alert-danger auth-alert">
+  <div class="alert-icon">{{ icons.icon('alert-circle', 18) }}</div>
+  <div class="alert-copy"><p>{{ error }}</p></div>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('auth.login') }}" class="auth-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ next_url }}">
+
+  <label class="field" for="login-username">
+    <span class="field-label">Username</span>
+    <input class="input" id="login-username" name="username" type="text" value="{{ username }}" autocomplete="username" maxlength="32" required autofocus>
+  </label>
+
+  <label class="field" for="login-password">
+    <span class="field-label">Password</span>
+    <input class="input" id="login-password" name="password" type="password" autocomplete="current-password" required>
+  </label>
+
+  <button class="btn btn-primary btn-lg auth-submit" type="submit">Sign in</button>
+</form>
+
+<p class="auth-switch">New to Quaero? <a class="text-link" href="{{ url_for('auth.register') }}">Create an account</a></p>
+{% endblock %}

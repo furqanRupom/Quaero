@@ -1,0 +1,30 @@
+# Render Blueprint for Quaero.
+#
+# The free plan has an ephemeral filesystem, so accounts, settings, and search
+# history reset whenever the service redeploys or spins down after inactivity.
+# Switch `plan` to `starter`, add a disk, and set QUAERO_DATA_DIR if you need
+# persistence.
+#
+# A single Gunicorn worker is intentional: the search manager owns an
+# in-process background thread, so multiple workers would not share progress.
+services:
+  - type: web
+    name: quaero
+    runtime: python
+    plan: free
+    branch: main
+    # Deploys are triggered by the GitHub Actions workflow after CI passes.
+    # Set autoDeploy to true if you prefer Render to deploy on every push.
+    autoDeploy: false
+    buildCommand: python -m pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: QUAERO_LOG_LEVEL
+        value: INFO
+      - key: QUAERO_COOKIE_SECURE
+        value: "1"
+      - key: QUAERO_SECRET_KEY
+        generateValue: true

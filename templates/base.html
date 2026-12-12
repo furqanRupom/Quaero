@@ -51,13 +51,17 @@
       <div class="sidebar-note">
         <div class="sidebar-note-title">
           <span class="status-dot is-live"></span>
-          <span>Local only</span>
+          <span>{{ current_user.username }}</span>
         </div>
-        <p>Your profile, credentials, and results stay on this machine.</p>
+        <p>Your profile, credentials, results, and history are private to this account.</p>
+        <form method="post" action="{{ url_for('auth.logout') }}" class="sidebar-logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-secondary btn-sm" type="submit">Sign out</button>
+        </form>
       </div>
 
       <div class="sidebar-footer">
-        <span class="sidebar-version">Quaero <span>local</span></span>
+        <span class="sidebar-version">Quaero <span>account</span></span>
         <button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="Toggle color theme" title="Toggle color theme">
           {{ icons.icon('sun', 17, 'icon-sun') }}
           {{ icons.icon('moon', 17, 'icon-moon') }}

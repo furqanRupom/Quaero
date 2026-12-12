@@ -5,10 +5,10 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from flask import Blueprint, current_app, jsonify, request, send_file
+from flask import Blueprint, current_app, g, jsonify, request, send_file
 
 from services import config_service, database, export_service
-from services.search_service import SearchInProgress
+from services.search_service import SearchInProgress, SearchManager
 
 log = logging.getLogger(__name__)
 
@@ -21,13 +21,22 @@ def _json_error(message: str, status: int = 400, **extra):
     return jsonify(payload), status
 
 
-def _manager():
-    return current_app.extensions["quaero_search"]
+def _manager() -> SearchManager:
+    """Return the signed-in account's search manager, creating it on demand."""
+    user_id = int(g.user["id"])
+    managers = current_app.extensions["quaero_search_managers"]
+    lock = current_app.extensions["quaero_search_managers_lock"]
+    with lock:
+        manager = managers.get(user_id)
+        if manager is None:
+            manager = SearchManager(user_id)
+            managers[user_id] = manager
+    return manager
 
 
 @bp.get("/config")
 def get_config():
-    return jsonify(config_service.get_public_config())
+    return jsonify(config_service.get_public_config(g.user["id"]))
 
 
 @bp.post("/config")
@@ -36,7 +45,7 @@ def save_config():
     if payload is None:
         return _json_error("Send the configuration as JSON.")
     try:
-        public = config_service.save_user_config(payload)
+        public = config_service.save_user_config(payload, g.user["id"])
     except config_service.ConfigValidationError as exc:
         return _json_error("Configuration is invalid.", errors=exc.errors)
     except OSError as exc:
@@ -48,7 +57,7 @@ def save_config():
 @bp.post("/config/reset")
 def reset_config():
     try:
-        public = config_service.reset_user_config()
+        public = config_service.reset_user_config(g.user["id"])
     except OSError as exc:
         log.exception("Could not reset user configuration")
         return _json_error(f"Could not reset settings: {exc}", 500)
@@ -58,7 +67,7 @@ def reset_config():
 @bp.post("/config/adzuna/clear")
 def clear_adzuna_credentials():
     try:
-        public = config_service.clear_adzuna_credentials()
+        public = config_service.clear_adzuna_credentials(g.user["id"])
     except OSError as exc:
         log.exception("Could not clear Adzuna credentials")
         return _json_error(f"Could not clear credentials: {exc}", 500)
@@ -110,8 +119,8 @@ def get_history():
     offset = max(0, offset)
 
     try:
-        runs = database.list_runs(limit=limit, offset=offset)
-        total = database.count_runs()
+        runs = database.list_runs(g.user["id"], limit=limit, offset=offset)
+        total = database.count_runs(g.user["id"])
     except sqlite3.Error:
         log.exception("Could not read search history")
         return _json_error("Could not read search history.", 500)
@@ -124,7 +133,7 @@ def get_history():
 @bp.get("/history/<run_id>")
 def get_history_run(run_id: str):
     try:
-        payload = database.get_run(run_id)
+        payload = database.get_run(run_id, g.user["id"])
     except sqlite3.Error:
         log.exception("Could not read saved search %s", run_id)
         return _json_error("Could not read that saved search.", 500)
@@ -136,7 +145,7 @@ def get_history_run(run_id: str):
 @bp.delete("/history/<run_id>")
 def delete_history_run(run_id: str):
     try:
-        removed = database.delete_run(run_id)
+        removed = database.delete_run(run_id, g.user["id"])
     except sqlite3.Error:
         log.exception("Could not delete saved search %s", run_id)
         return _json_error("Could not delete that saved search.", 500)

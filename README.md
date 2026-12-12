@@ -32,25 +32,28 @@ before you ever see a listing:
 - Scores the rest against your target titles and technical skills.
 - Shows the matches in a local dashboard and exports them to a clean DOCX.
 
-Everything runs on your machine. The web server binds to `127.0.0.1` by default,
-and no profile data, results, or API credentials are sent anywhere except the
-job boards you choose to query.
+Everything can run on your machine. The web server binds to `127.0.0.1` by
+default, and no profile data, results, or API credentials are sent anywhere
+except the job boards you choose to query. When you deploy it, each person who
+signs up gets a private profile, credentials, search run, and history.
 
 ## Features
 
+- **Private accounts** — register, sign in, and keep your profile, Adzuna
+  credentials, live search, and saved history separate from everyone else.
 - **Web dashboard** — start searches, watch live progress per source, and see
   the top matches appear without reloading the page.
 - **Dynamic settings** — edit target titles, skills, experience level, work
   modes, employment types, locations, source toggles, limits, thresholds, and
-  guardrails from the browser. Changes persist locally.
+  guardrails from the browser. Changes persist per account.
 - **Filterable results** — search by text, set a minimum score, filter by source,
   employment type, or inferred career level (internship, entry-level, junior,
   mid, senior), and sort by score, date, company, or title.
 - **DOCX export** — download the current match set from the dashboard or results
   page. The CLI still appends to its document as before.
-- **Background searches** — network requests run in a daemon thread, so the UI
-  stays responsive and the last successful results remain available if a run
-  fails.
+- **Background searches** — network requests run in a daemon thread per account,
+  so the UI stays responsive and the last successful results remain available
+  if a run fails.
 - **Dark and light themes** — dark by default, with the preference stored in the
   browser.
 
@@ -100,12 +103,19 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open <http://127.0.0.1:5000> in your browser.
-
-The first visit creates `data/user_config.json` as an empty override file. Open
+Open <http://127.0.0.1:5000> in your browser. Register the first account, open
 **Settings**, adjust your profile, and save. Then press **Start search**.
 
+The first account created inherits any settings and search history from the old
+single-user version of the app, including `data/user_config.json` and
+`data/search_results.json`. Later accounts start with defaults and empty
+history.
+
 ## Using the dashboard
+
+The sidebar shows the signed-in account and a **Sign out** button. Each account
+has its own settings, live search, and history, so two people can use the same
+deployment without seeing each other's data.
 
 ### Dashboard
 
@@ -147,29 +157,31 @@ authoritative again.
 
 ## Command-line usage
 
-The original CLI still works and uses the same effective configuration as the
-web dashboard:
+The original CLI still works and uses the same search pipeline:
 
 ```bash
 python main.py
 ```
 
 Matches print to the terminal and are appended to `quaero_matched_jobs.docx`
-(the path is set by `OUTPUT_DOCX_PATH` in `config.py`). If you save settings in
-the dashboard, the CLI picks them up immediately.
+(the path is set by `OUTPUT_DOCX_PATH` in `config.py`). The CLI reads
+`data/user_config.json` and the built-in defaults; each web account stores its
+own settings under `data/users/<id>/`, so dashboard changes do not rewrite the
+CLI profile.
 
 ## Configuration precedence
 
-Quaero layers configuration in this order:
+The CLI layers configuration in this order:
 
 1. **`config.py`** — the built-in defaults, including your profile, source
    limits, guardrails, and scoring thresholds.
-2. **`data/user_config.json`** — local overrides saved from the Settings page.
+2. **`data/user_config.json`** — optional local overrides used by the CLI.
 
-The merged result is the effective configuration used by both the web app and
-the CLI. The file starts as `{}` so edits to `config.py` remain live until you
-save settings in the dashboard. After that, the saved file takes precedence.
-Delete it (or use **Restore defaults**) to return to `config.py` values.
+The web dashboard keeps a private override file per account at
+`data/users/<account_id>/user_config.json`, merged over the same defaults. A
+new account's file starts as `{}` so edits to `config.py` stay live until that
+account saves settings. **Restore defaults** in the dashboard resets only the
+signed-in account.
 
 Example of a minimal override file is available at
 `data/user_config.example.json`.
@@ -204,28 +216,41 @@ of these values are editable in **Settings**.
 
 | Path                          | Purpose                                                        |
 | :---------------------------- | :------------------------------------------------------------- |
-| `data/user_config.json`       | Local configuration overrides, including Adzuna credentials    |
-| `data/quaero.db`              | SQLite search history: runs, listings, stats, and sources      |
-| `data/search_state.json`      | Current or last search progress and per-source status          |
-| `data/search_results.json`    | Legacy result snapshot, imported into SQLite once              |
+| `data/quaero.db`              | SQLite accounts and per-account search history                 |
+| `data/users/<id>/user_config.json` | One account's private settings and Adzuna credentials      |
+| `data/user_config.json`       | Legacy/CLI configuration overrides                             |
+| `data/search_state/<id>.json` | One account's current or last search progress                  |
+| `data/search_state.json`      | Legacy single-user search progress                             |
+| `data/search_results.json`    | Legacy result snapshot, imported into the first account once   |
+| `data/secret_key`             | Generated Flask session secret when `QUAERO_SECRET_KEY` is unset |
 | `data/exports/`               | Generated DOCX snapshots                                       |
 | `quaero_matched_jobs.docx`    | CLI output document (appended on each run)                     |
 
-`data/user_config.json`, the SQLite database, and the generated result files are
-ignored by Git and written with owner-only permissions. API credentials are
-never returned to the browser: the Settings API exposes only whether a value is
-set.
+Account settings, the SQLite database, session secrets, and generated result
+files are ignored by Git and written with owner-only permissions. API
+credentials are never returned to the browser: the Settings API exposes only
+whether a value is set. Passwords are stored as scrypt hashes, never in plain
+text.
 
-### Search history
+### Accounts and search history
+
+Registration is open to anyone who can reach the app. Usernames are 3–32
+letters, numbers, dots, dashes, or underscores, and passwords must be at least
+8 characters. Sign-in and registration are rate-limited per client address.
+The session cookie is HTTP-only and `SameSite=Lax`; set
+`QUAERO_COOKIE_SECURE=1` when serving over HTTPS.
 
 Completed searches are stored in `data/quaero.db` with the standard-library
-`sqlite3` module. The schema keeps one row per run in `search_runs` and one row
-per matched or near-miss listing in `search_jobs`, linked by a cascading foreign
-key. Per-source reports and score breakdowns are stored as JSON columns because
-they are run-specific metadata rather than values used in queries.
+`sqlite3` module. The schema keeps accounts in `users`, one row per run in
+`search_runs`, and one row per matched or near-miss listing in `search_jobs`.
+Every run is tied to the account that started it, and history API calls only
+read or delete that account's rows. Per-source reports and score breakdowns are
+stored as JSON columns because they are run-specific metadata rather than values
+used in queries.
 
-On first startup, an existing `data/search_results.json` snapshot is imported
-once and the original file is left untouched. A marker in the `app_meta` table
+When the first account is created, runs saved before accounts existed are
+attached to it, and an existing `data/search_results.json` snapshot is imported
+once. The original JSON file is left untouched. A marker in the `app_meta` table
 prevents the same snapshot from being re-imported after you clear history.
 
 The JSON API exposes the history as well:
@@ -249,12 +274,14 @@ Quaero/
 ├── doc_writer.py              ← DOCX formatting
 ├── routes/
 │   ├── pages.py               ← Dashboard, results, and settings pages
+│   ├── auth.py                ← Register, sign-in, and sign-out
 │   └── api.py                 ← JSON API
 ├── services/
-│   ├── config_service.py      ← Merge, validate, persist configuration
+│   ├── auth_service.py        ← Password hashing and account creation
+│   ├── config_service.py      ← Merge, validate, persist per-account configuration
 │   ├── job_fetcher.py         ← Query every enabled source
-│   ├── search_service.py      ← Background search manager and result loading
-│   ├── database.py            ← SQLite schema, CRUD, and JSON migration
+│   ├── search_service.py      ← Per-account background search manager
+│   ├── database.py            ← SQLite schema, accounts, CRUD, and JSON migration
 │   ├── export_service.py      ← DOCX snapshots for the web app
 │   └── storage.py             ← Atomic JSON helpers
 ├── job_sources/
@@ -274,21 +301,26 @@ Quaero/
 │   ├── css/main.css           ← Compiled stylesheet
 │   ├── scss/main.scss         ← Source styles
 │   └── js/                    ← Dashboard, results, and settings logic
+├── tests/test_app.py          ← Flask, auth, and SQLite smoke tests
 ├── data/                      ← Local config and results (ignored, except the example)
+├── .github/workflows/ci.yml   ← CI tests and Render deploy hook
+├── render.yaml                ← Render Blueprint
 ├── requirements.txt
 └── .gitignore
 ```
 
 ## Environment variables
 
-| Variable           | Default     | Purpose                                      |
-| :----------------- | :---------- | :------------------------------------------- |
-| `QUAERO_HOST`      | `127.0.0.1` | Bind address. Keep the default for local use. |
-| `QUAERO_PORT`      | `5000`      | HTTP port                                    |
-| `QUAERO_DEBUG`     | `0`         | Set to `1` for Flask debug output            |
-| `QUAERO_DATA_DIR`  | `./data`    | Location for config, state, and results      |
-| `QUAERO_DB_PATH`   | `./data/quaero.db` | SQLite search history database         |
-| `QUAERO_LOG_LEVEL` | `INFO`      | Python logging level                         |
+| Variable                 | Default            | Purpose                                      |
+| :----------------------- | :----------------- | :------------------------------------------- |
+| `QUAERO_HOST`            | `127.0.0.1`        | Bind address. Keep the default for local use. |
+| `QUAERO_PORT`            | `5000`             | HTTP port                                    |
+| `QUAERO_DEBUG`           | `0`                | Set to `1` for Flask debug output            |
+| `QUAERO_DATA_DIR`        | `./data`           | Location for settings, state, and history    |
+| `QUAERO_DB_PATH`         | `./data/quaero.db` | SQLite accounts and history database         |
+| `QUAERO_SECRET_KEY`      | generated          | Flask session signing key. Set a stable value in production. |
+| `QUAERO_COOKIE_SECURE`   | `0`                | Set to `1` to mark the session cookie HTTPS-only |
+| `QUAERO_LOG_LEVEL`       | `INFO`             | Python logging level                         |
 
 Example:
 
@@ -296,9 +328,44 @@ Example:
 QUAERO_PORT=5050 python app.py
 ```
 
-The app has no authentication because it listens only on the loopback interface.
-Do not bind it to a public address without putting an authenticated reverse proxy
-in front of it.
+The app listens on the loopback interface by default and requires an account to
+use. Keep it on localhost for personal use, or deploy it with HTTPS and
+`QUAERO_COOKIE_SECURE=1` when other people will sign in.
+
+## Deploy on Render
+
+The repository includes a Render Blueprint (`render.yaml`) and a GitHub Actions
+workflow (`.github/workflows/ci.yml`).
+
+1. In Render, choose **New → Blueprint**, select this repository, and apply
+   `render.yaml`.
+2. Copy the service's **Deploy Hook** URL, then add it in GitHub under
+   **Settings → Secrets and variables → Actions** as `RENDER_DEPLOY_HOOK_URL`.
+3. Push to `main`. GitHub Actions runs the test suite first, then calls the
+   Render deploy hook only if the tests pass.
+
+Render starts the app with a single Gunicorn worker because the background
+search thread lives inside the process. The app binds to Render's `$PORT` and
+exposes `/healthz` for health checks.
+
+The service is public: anyone with the Render URL can register an account.
+Accounts are isolated from each other, but registration is open, so treat the
+URL as you would any small public web app. Passwords are hashed and sessions are
+signed with `QUAERO_SECRET_KEY` (generated by the Blueprint).
+
+The default configuration uses Render's free plan, whose filesystem is
+ephemeral. **Accounts, saved settings, search history, cached source data, and
+exports reset whenever the service redeploys or spins down after inactivity.**
+Stable sessions also require a stable secret; Render generates one per service,
+but the temporary filesystem still loses the database and account records. To
+keep them, change `plan` to `starter` in `render.yaml`, add a persistent disk,
+and mount it at a writable path such as `/var/data`; then set `QUAERO_DATA_DIR`
+to that mount path. Set `QUAERO_SECRET_KEY` to a fixed secret as well. Job
+sources are also rate-limited from shared datacenter IPs, so a search may return
+fewer results than it does locally.
+
+If you prefer Render's own auto-deploy, set `autoDeploy: true` in `render.yaml`
+and remove or keep the deploy job as you like.
 
 ## Development
 
@@ -311,6 +378,17 @@ npx --yes sass@1.77.8 static/scss/main.scss static/css/main.css --style=compress
 
 The frontend is plain HTML, CSS, and JavaScript. There is no bundler and no
 JavaScript build step.
+
+Run the test suite with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Tests use a temporary data directory. They cover the public health check,
+login-gated pages and API, registration/login/logout, CSRF, account isolation
+for settings and history, legacy-data migration, and SQLite history
+save/read/delete/clear behavior.
 
 ## Troubleshooting
 
@@ -330,9 +408,15 @@ run.
 **Adzuna is skipped.** Enable it in Settings and add both an App ID and App key.
 If it is the only enabled source, a search will not start without credentials.
 
-**Settings changes are not reflected in the CLI.** Both use the same effective
-configuration. Check that `data/user_config.json` exists and that the app can
-write to the `data/` directory.
+**Settings changes are not reflected in the CLI.** The CLI reads
+`data/user_config.json`, while each web account has its own file under
+`data/users/<id>/`. Edit the CLI file or `config.py` if you want both to use the
+same profile.
+
+**I forgot my password.** Quaero has no email delivery, so there is no
+self-service reset. Delete the account and register again, or remove its row
+from `data/quaero.db` and let the person create a new account. On Render's free
+plan, redeploying also resets all accounts.
 
 ## License
 
