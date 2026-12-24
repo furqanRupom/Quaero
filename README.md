@@ -172,6 +172,19 @@ Matches print to the terminal and are appended to `quaero_matched_jobs.docx`
 own settings under `data/users/<id>/`, so dashboard changes do not rewrite the
 CLI profile.
 
+### Optional US search with The [Jobs API](https://thejobsapi.com/)
+
+**Try with free sample jobs** using `python main.py --thejobsapi sample`. Quaero scores a
+shared sample of 500 US jobs refreshed daily at midnight UTC. No key or profile data is sent.
+This preview leaves your DOCX untouched. With narrow filters there may be no matches.
+
+**Connect your account** by setting `THEJOBSAPI_KEY` in your shell and running
+`python main.py --thejobsapi account`. This sends your role title in one US search
+for up to 30 listings and writes matches to your usual DOCX. Full search has a free
+14-day trial, then requires a subscription.
+
+Both commands use just this source for one run. Neither changes the dashboard or saved settings.
+
 ## Configuration precedence
 
 The CLI layers configuration in this order:

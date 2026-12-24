@@ -14,10 +14,13 @@ The CLI and the web dashboard share the same configuration and search pipeline:
 Run it with:  python main.py
 """
 
+import argparse
+import os
 import sys
 
 import config
 from doc_writer import write_jobs_to_docx
+from job_sources import thejobsapi
 from matcher import deduplicate_jobs, filter_and_score_jobs
 from services import config_service
 from services.job_fetcher import fetch_all_jobs
@@ -42,7 +45,11 @@ def _print_source_event(event: str, key: str, data: dict) -> None:
         print(f"  -- skipped: {data.get('reason', 'not configured')}")
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--thejobsapi", choices=("sample", "account"),
+                        help="Search only The Jobs API (US) for this run.")
+    args = parser.parse_args(argv)
     runtime = config_service.get_runtime_config()
     profile = runtime["profile"]
     guardrails = runtime["guardrails"]
@@ -55,14 +62,23 @@ def main():
         f"({profile['proficiency_level']}, {modes}, {locations}) ===\n"
     )
 
-    raw_jobs, _source_report, warnings = fetch_all_jobs(
-        profile,
-        runtime["sources"],
-        company_lists=runtime["company_lists"],
-        on_event=_print_source_event,
-    )
-    for warning in warnings:
-        print(f"  ! {warning}")
+    if args.thejobsapi:
+        try:
+            sample = args.thejobsapi == "sample"
+            raw_jobs = thejobsapi.fetch_jobs(
+                profile["role_title"], sample, "" if sample else os.getenv("THEJOBSAPI_KEY", "")
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+    else:
+        raw_jobs, _source_report, warnings = fetch_all_jobs(
+            profile,
+            runtime["sources"],
+            company_lists=runtime["company_lists"],
+            on_event=_print_source_event,
+        )
+        for warning in warnings:
+            print(f"  ! {warning}")
 
     if not raw_jobs:
         print(
@@ -125,6 +141,10 @@ def main():
                 f"— {skills_detail}, title {b['title_pct']}%, job_type {b['job_type_pct']}%"
             )
             print(f"        {job['match_summary']}")
+
+    if args.thejobsapi == "sample":
+        print("Free US sample only. No results were written to your document.")
+        return
 
     output_path = write_jobs_to_docx(matched_jobs, config.OUTPUT_DOCX_PATH)
     print(f"\nDone. Results written to: {output_path}")
