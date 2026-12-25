@@ -1,6 +1,8 @@
 # Contributing to Quaero
 
-Thanks for your interest in contributing to Quaero. Everyone is welcome here, whether you are fixing a typo, improving the UI, adding a job source, tightening the matcher, or proposing a bigger feature.
+> **Anyone can contribute to Quaero!** We'd love to have your contributions — every fix, feature, and idea helps make job searching easier for everyone.
+
+Everyone is welcome here, whether you are fixing a typo, improving the UI, adding a job source, tightening the matcher, or proposing a bigger feature.
 
 Quaero is a local-first, open-source job search dashboard for tech roles. The goal is simple: help people find relevant jobs with less noise and more control.
 
